@@ -474,7 +474,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-11-30d';
+  var SCREEN_VERSION = '2026-11-30e';
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
   var IN_GAS = !!(window.google && google.script && google.script.run);
@@ -6111,6 +6111,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     };
     renderImp();
     call('impRecent', {}).then(function (d) {
+      pendToast(d.pending);
       if (location.hash !== '#/inv/imp') return;
       impData = impData || {};
       impData.recent = d.list;
@@ -6164,6 +6165,13 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     }).join('') + '</table>' : '<div class="empty">まだありません</div>');
     html += '<a class="btn sub" href="#/inv/impr" style="display:block;text-align:center;text-decoration:none;margin-top:10px">🔬 線図の一致率と修理のその後（研究用）</a>';
     $('main').innerHTML = html;
+  }
+  // 番号で届いていた試験を、入庫したユニットに自動でつないだとき（11/30e〜）
+  function pendToast(p) {
+    if (!p || !p.length) return;
+    var u = {}; p.forEach(function (x) { u[x.unit] = (u[x.unit] || 0) + 1; });
+    toast('先に試験していた分をつなぎました：' + Object.keys(u).map(function (k) { return k + '（' + u[k] + '回分）'; }).join('・'));
+    try { if (typeof invLoad === 'function') invLoad(true); } catch (e) { /* なくても動く */ }
   }
   // 行を押すとその画面へ（data-href）
   document.addEventListener('click', function (e) {
@@ -6295,6 +6303,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     };
     renderDtest();
     call('dtestRecent', {}).then(function (d) {
+      pendToast(d.pending);
       if (location.hash !== '#/inv/dtest') return;
       dtData = dtData || {};
       dtData.recent = d.list;
@@ -6895,7 +6904,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     if (d.state !== '分解済み' || loose) html += '<div class="lbl2">モジュールのQRを読む（1本ずつ）</div>' + scanBox('dmod', 'モジュールのQR');
     html += '<div class="mlist">' + d.modules.slice().reverse().map(function (m) { return '<div class="m"><span>' + esc(m.qr) + '</span><span class="meta">' + esc(m.state) + '</span></div>'; }).join('') + '</div></div>';
     // 試験の結果から入れる（11/28〜）：試験機でQRを読んで試験したモジュールを、QRを読み直さずにこのユニット（箱）へ
-    if (d.state !== '検査済み') {
+    if (['回収待ち', '取消', '売却', '再販用ユニット'].indexOf(d.state) < 0) { // 11/30e〜：検査済みのユニットにも足せる（あとからジャンクの分など）
       if (disPick && disPick.unit === d.unitNo) {
         var L = disPick.list || [];
         html += '<div class="panel" style="border:2px solid #2E90FA"><b>試験の結果から ' + esc(d.unitNo) + ' に入れる</b><div class="meta">まだユニットに入っていないモジュールがある試験です。このユニット（箱）のモジュールを試験したものを選んでください</div>' +
