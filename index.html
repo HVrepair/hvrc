@@ -474,7 +474,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-02g';
+  var SCREEN_VERSION = '2026-12-02h';
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
   var IN_GAS = !!(window.google && google.script && google.script.run);
@@ -639,6 +639,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
         .then(function (r) { return r.json(); })
         .then(function (res) {
           clearTimeout(tm);
+          if (res && res.notices && res.notices.length) setTimeout(function () { toast(res.notices.join('／')); }, 300); // あとから反映できなかった操作のお知らせ（12/02h〜）
           if (res && res.ok) return resolve(res.data);
           if (res && res.code === 'nosession') callRaw0('me', { fastReg: true }).catch(function () {}); // Cloudflare にログインを伝え直す
           var er = new Error(res && res.error || 'fast'); er.code = res && res.code; reject(er);
@@ -648,9 +649,12 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
   }
   function callRaw0(action, payload) {
     if (FRESH && /^(list|cal|mypage|jobHidden|reReasons|stats|profit)$/.test(action)) { payload = Object.assign({}, payload || {}, { fresh: true }); FRESH = false; }
+    // 押す操作には番号を付ける（12/02h〜）：Cloudflare と Apps Script の両方に届いても、1回だけ行う
+    if (/^(check|flag)$/.test(action) && !(payload && payload._op)) payload = Object.assign({}, payload || {}, { _op: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6) });
     if (!IN_GAS && FAST.url && token && FAST.acts.indexOf(action) >= 0 && !(payload && payload.fresh) && Date.now() > FAST.off && Date.now() > FAST.freshUntil) {
       var pl = payload;
       return fastCall(action, pl).catch(function (er) {
+        if (er && er.code === 'app') throw er; // 操作そのものの注意（もうチェックされています など）は、そのまま出す
         if (!er || !/^(nodata|unknown)$/.test(er.code || '')) FAST.off = Date.now() + 60000; // つながらない・エラー：1分は Apps Script だけ（その受注がまだない・まだ対応していない操作は、そのときだけ）
         return callGas(action, pl);
       });
