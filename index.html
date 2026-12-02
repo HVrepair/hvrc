@@ -474,7 +474,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-11-30e';
+  var SCREEN_VERSION = '2026-12-02c';
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
   var IN_GAS = !!(window.google && google.script && google.script.run);
@@ -2278,6 +2278,10 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
         (x[3] && on ? '<div style="font-size:11px;color:#667085">' + esc(x[3]) + '</div>' : '') + '</div>';
     }).join('') + '</div>';
     h += '<div class="chips" style="margin:4px 0 10px">' + ['📅 ' + mo + '月 約' + B.N + '件の見込み' + (B.booked ? '（予約 ' + B.booked + '件）' : ''), '↩ 戻り 約' + B.retUnits + '台', '＋ 余裕 ' + B.margin + '%', '28本のユニットで計算'].map(function (c) { return '<span class="chip">' + esc(c) + '</span>'; }).join('') + '</div>';
+    // 冬の G3（12/2c〜）
+    if (B.winter && B.winter.on) h += '<div class="advice" style="margin:0 0 10px">❄ <b>冬の G3</b>：' + mo + '月は寒さで出力が下がるので、' +
+      (B.winter.models && B.winter.models.length ? esc(B.winter.models.slice(0, 8).map(function (x) { return x.model + '（' + x.why + '）'; }).join('・')) + (B.winter.models.length > 8 ? ' ほか' : '') + ' の G2 の修理（約' + (B.winter.mods || 0) + '本）を G3 で見て計算しています' : '優先して G3 にする車種（二人作業・再修理の多い車種）がありません') +
+      '<div class="meta">ほかの G2 の車種は、G2 が足りないときだけ G3 を使う前提です（この台数には入れていません）。月・割合は「設定」の「冬に G3 を使う月」「冬に G3 を優先する再修理の割合（%）」</div></div>';
     // ①-2 1台（28本）から何本ずつ出るか（直近の検査の割合）
     if (B.yields && B.yields.length) {
       var yb = B.yields[0];
@@ -7459,14 +7463,26 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     var selW = /新品/.test(nf.grade || '') ? '新品' : (d.warranty[nf.grade] || '');
     var rowsW = selW && selW !== '新品' ? [selW] : selW === '新品' ? [] : ['半年', '1年', '2年'];
     var h = '';
+    // 冬の G3（12/2c〜）：10〜2月は G2 の車種にも G3。二人作業・再修理の多い車種は G3 を先に、ほかは G2 が足りないときに G3
+    var wt = d.winter, wIso = nVal('nDate') || '', wMo = /^\d{4}-\d{2}/.test(wIso) ? Number(wIso.slice(5, 7)) : new Date().getMonth() + 1;
+    var wOn = !!(wt && wt.months && wt.months.indexOf(wMo) >= 0), wPri = wOn && wt.pri ? wt.pri[m] : '';
     rowsW.forEach(function (w) {
       var g = (d.guides || {})[w];
       var gtxt = g && g.alts && g.alts.length ? g.alts.map(function (a) { return a.text; }).join(' または ') : g && g.none ? '（数値の目安なし）' : '';
-      var cells = fitCells(g, d.lots, w === '半年' ? '半年' : '使用可能', need, nStockTypes(d, w, m));
+      var tys = nStockTypes(d, w, m);
+      var cells = fitCells(g, d.lots, w === '半年' ? '半年' : '使用可能', need, tys);
+      var wBox = '';
+      if (wOn && tys.indexOf('G3') < 0) {
+        var g3c = fitCells(g, d.lots, w === '半年' ? '半年' : '使用可能', need, ['G3']);
+        var g3ok = g3c.some(function (c) { return c.sym === '○'; }), baseOk = cells.some(function (c) { return c.sym === '○'; });
+        if (wPri) wBox = '<div class="advice" style="margin-top:6px">❄ ' + wMo + '月は寒さで出力が下がるので、この車種は G3 を先に使います（' + esc(wPri) + '）' + (g3ok ? '' : '。G3 の棚に1台分がないときは G2 で') + '</div>' + fitChipsHtml(g3c, need);
+        else if (!baseOk && g3ok) wBox = '<div class="advice" style="margin-top:6px">❄ G2 の棚には1台分がありませんが、' + wMo + '月は寒さで出力が下がるので <b>G3 なら受けられます</b></div>' + fitChipsHtml(g3c, need);
+        else if (!baseOk) wBox = '<div class="meta" style="margin-top:4px">❄ ' + wMo + '月は G3 も使えますが、G3 の棚にも1台分がありません</div>';
+      }
       var up = (d.upcoming || {})[w];
       h += '<div class="stk">' +
         '<div style="font-size:12px;color:#475467">数値の目安（' + esc(m) + '・' + w + '保証）・' + need + '本で1台</div>' +
-        '<div style="font-size:20px;font-weight:800;color:#1F3A5F">' + esc(gtxt || '―') + '</div>' + fitChipsHtml(cells, need) +
+        '<div style="font-size:20px;font-weight:800;color:#1F3A5F">' + esc(gtxt || '―') + '</div>' + fitChipsHtml(cells, need) + wBox +
         (up ? '<div style="font-size:11px;color:#667085;margin-top:2px">これからの受注（' + w + '保証・まだ充電していない）' + up.n + '件・' + up.mods + '本分は引いていません</div>' : '') + '</div>';
     });
     if (selW === '新品') {
