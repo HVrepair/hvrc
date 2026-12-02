@@ -474,7 +474,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-02d';
+  var SCREEN_VERSION = '2026-12-02f';
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
   var IN_GAS = !!(window.google && google.script && google.script.run);
@@ -621,8 +621,35 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     callRaw.then(function () { var ms = Date.now() - tStart; if (ms >= 3000) lastRt = { a: action, ms: ms }; }, function () { /* 失敗はそのまま */ });
     return callRaw;
   }
+  // 高速化（12/02f〜）：「修理の一覧」は Cloudflare から読む（サーバーが「使う」と言ったときだけ。だめなら今までどおり Apps Script へ）
+  var FAST = { url: '', off: 0, actions: /^(list)$/ };
+  try { FAST.url = localStorage.getItem('hv_fast') || ''; } catch (e) { /* なくても動く */ }
+  function fastSet(u) { if (u === undefined) return; FAST.url = u || ''; try { localStorage.setItem('hv_fast', FAST.url); } catch (e) { /* なくても動く */ } }
+  function fastCall(action, payload) {
+    return new Promise(function (resolve, reject) {
+      var ctl = window.AbortController ? new AbortController() : null;
+      var tm = setTimeout(function () { if (ctl) ctl.abort(); reject(new Error('timeout')); }, 6000);
+      fetch(FAST.url + '/api', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, signal: ctl ? ctl.signal : undefined,
+        body: JSON.stringify({ action: action, token: token, payload: payload || {} }) })
+        .then(function (r) { return r.json(); })
+        .then(function (res) {
+          clearTimeout(tm);
+          if (res && res.ok) return resolve(res.data);
+          if (res && res.code === 'nosession') callRaw0('me', { fastReg: true }).catch(function () {}); // Cloudflare にログインを伝え直す
+          reject(new Error(res && res.error || 'fast'));
+        })
+        .catch(function (err) { clearTimeout(tm); reject(err); });
+    });
+  }
   function callRaw0(action, payload) {
     if (FRESH && /^(list|cal|mypage|jobHidden|reReasons|stats|profit)$/.test(action)) { payload = Object.assign({}, payload || {}, { fresh: true }); FRESH = false; }
+    if (!IN_GAS && FAST.url && token && FAST.actions.test(action) && !(payload && payload.fresh) && Date.now() > FAST.off) {
+      var pl = payload;
+      return fastCall(action, pl).catch(function () { FAST.off = Date.now() + 60000; return callGas(action, pl); }); // だめなら1分は Apps Script だけ
+    }
+    return callGas(action, payload);
+  }
+  function callGas(action, payload) {
     var done = function (res, resolve, reject) {
       if (res && res.ok) return resolve(res.data);
       if (res && res.relogin) { acctDropToken(token); saveToken(''); showLogin(res.error); }
@@ -812,7 +839,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     var before = (me && me.staffId) || acctLast; // 切り替える前の人（ちがう人になったら開き直す）
     call('login', { loginId: id, password: pw, device: navigator.userAgent.indexOf('iPhone') >= 0 ? 'iPhone' : (navigator.userAgent.indexOf('iPad') >= 0 ? 'iPad' : (navigator.userAgent.indexOf('Android') >= 0 ? 'Android' : 'PC')) })
       .then(function (d) {
-        saveToken(d.token); me = d.me; APP_VERSION = d.version || APP_VERSION; NEED_SCREEN = d.screen || d.version || NEED_SCREEN; versionCheck(); $('lpw').value = '';
+        saveToken(d.token); me = d.me; fastSet(d.fast); APP_VERSION = d.version || APP_VERSION; NEED_SCREEN = d.screen || d.version || NEED_SCREEN; versionCheck(); $('lpw').value = '';
         acctUpsert({ staffId: d.me.staffId, id: id.toLowerCase(), name: d.me.name, role: d.me.role, token: d.token });
         acctPrev = null;
         if (before && before !== d.me.staffId) { memPut('me', d.me); location.hash = '#/list'; location.reload(); return; }
@@ -8024,7 +8051,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
   if (meMem) { me = meMem; acctLabel(); $('app').classList.remove('hidden'); route(); }
   else loading(true);
   call('me').then(function (d) {
-    me = d; memPut('me', d); acctUpsert({ staffId: d.staffId, name: d.name, role: d.role, token: token }); acctLabel(); APP_VERSION = d.version || APP_VERSION; NEED_SCREEN = d.screen || d.version || NEED_SCREEN; versionCheck();
+    me = d; fastSet(d.fast); memPut('me', d); acctUpsert({ staffId: d.staffId, name: d.name, role: d.role, token: token }); acctLabel(); APP_VERSION = d.version || APP_VERSION; NEED_SCREEN = d.screen || d.version || NEED_SCREEN; versionCheck();
     wkLoad();
     if (!meMem) { $('app').classList.remove('hidden'); route(); }
   }).catch(function (e) { if (!meMem || /ログイン/.test(e.message)) showLogin(''); }).then(function () { if (!meMem) loading(false); });
