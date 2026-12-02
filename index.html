@@ -474,7 +474,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-02c';
+  var SCREEN_VERSION = '2026-12-02d';
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
   var IN_GAS = !!(window.google && google.script && google.script.run);
@@ -3009,10 +3009,10 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     $('title').textContent = d.no + '　' + d.name;
     var full = d.pct >= 100;
     var html = '<div class="head"><div class="big">' + esc(d.no) + '　' + esc(d.name) + '</div>' +
-      '<div class="meta">' + esc(d.date) + (d.time ? ' ' + esc(d.time) + '〜' : '') + ' <button type="button" class="mini" data-redate="1">日程を変更</button>　' + esc([d.model, d.need ? d.need + '本' : '', d.grade].filter(Boolean).join('・')) + (d.rerepair || d.kind === 'その他' ? '' : ' <button type="button" class="mini" data-replan="1">保証プランを変える</button>') + '</div>' +
+      '<div class="meta">' + esc(d.date) + (d.time ? ' ' + esc(d.time) + '〜' : '') + ' <button type="button" class="mini" data-redate="1">日程を変更</button>　' + esc([d.model, d.need ? d.need + '本' : '', d.grade].filter(Boolean).join('・')) + (d.rerepair || d.kind === 'その他' ? '' : ' <button type="button" class="mini" data-replan="1">保証プラン・店舗を変える</button>') + '</div>' +
       (d.staffAll ? '<div class="meta">修理担当：<b>' + esc(d.staff || '未定') + '</b> <button type="button" class="mini" data-restaff="1">担当を変える</button></div>' : '') +
       (d.mileageCol ? '<div class="meta" id="oMileBox">' + mileHtml(d) + '</div>' : '') +
-      (d.phone ? '<div class="meta">電話番号：' + telLink(d.phone, true) + '</div>' : '') +
+      (d.phone || d.phoneCol ? '<div class="meta">電話番号：' + (d.phone ? telLink(d.phone, true) : '<b>未入力</b>') + (d.phoneCol ? ' <button type="button" class="mini" data-telfix="1">' + (d.phone ? '直す' : '入れる') + '</button>' : '') + '</div>' : '') +
       (d.plate ? '<div class="meta">車のナンバー：<b>' + esc(d.plate) + '</b></div>' : '') +
       (d.memo ? '<div class="memobox">📝 ' + esc(d.memo).replace(/\n/g, '<br>') + ' <button type="button" class="mini" data-memoadd="1">メモを足す</button></div>' : '<div class="meta">📝 メモ <button type="button" class="mini" data-memoadd="1">メモを足す</button></div>') +
       bizSignHtml(d) +
@@ -3625,22 +3625,40 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
 
   function replanSheet(v) {
     return new Promise(function (resolve) {
-      var sel = v.grade, amt = String(v.amount || ''), touched = false;
+      var sel = v.grade, amt = String(v.amount || ''), touched = false, store = v.store || '';
       var bg = document.createElement('div');
       bg.className = 'sheet-bg';
-      var plan = function (g) { return v.plans.filter(function (p) { return p.grade === g; })[0] || {}; };
+      // 店舗を選び直すと、その店の料金（営業＝業者の料金・出張をやめると出張費なし）で出す（12/02d〜）
+      var plan = function (g) {
+        var p = v.plans.filter(function (q) { return q.grade === g; })[0] || {};
+        var bs = v.byStore && v.byStore[store];
+        if (!bs) return p;
+        var pr = bs.prices[g];
+        return { grade: p.grade, until: p.until, warns: p.warns || [], base: pr ? pr.base : null, price: pr ? pr.price : null };
+      };
+      var fee = function () { var bs = v.byStore && v.byStore[store]; return bs ? bs.tripFee : v.tripFee; };
       var draw = function () {
         var p = plan(sel);
-        var html = '<div class="sheet" style="max-height:88vh;overflow:auto"><p><b>保証プランを変える</b>（' + esc(v.no) + '　今は ' + esc(v.grade || '空欄') + '・¥' + Number(v.amount || 0).toLocaleString() + '）</p>';
-        html += v.plans.map(function (q) {
+        var html = '<div class="sheet" style="max-height:88vh;overflow:auto"><p><b>保証プラン・店舗を変える</b>（' + esc(v.no) + '　今は ' + esc([v.store, v.grade || '空欄'].filter(Boolean).join('・')) + '・¥' + Number(v.amount || 0).toLocaleString() + '）</p>';
+        if (v.stores && v.stores.length) {
+          html += '<div class="lbl2">店舗</div><div class="seg wrap" style="margin-bottom:8px">' + v.stores.map(function (st) { return '<button type="button" data-rpst="' + esc(st) + '"' + (st === store ? ' class="on"' : '') + '>' + esc(st) + (st === v.store ? '（今）' : '') + '</button>'; }).join('') + '</div>';
+          if (store !== v.store) {
+            var bs0 = v.byStore[store] || {};
+            html += '<div class="note" style="margin:-2px 0 8px">店舗を ' + esc(v.store || '空欄') + ' → <b>' + esc(store) + '</b> にします' + (bs0.kubun && bs0.kubun !== v.kubun ? '（修理区分も「' + esc(bs0.kubun) + '」に）' : '') + '。' +
+              (v.tripFee && !bs0.tripFee ? '出張費 ¥' + Number(v.tripFee).toLocaleString() + ' はなくなります。' : '') + (store === '出張' ? '出張費は、変更のあと受注の画面の「出張費：入れる」から入れてください。' : '') +
+              (store === '営業' || v.store === '営業' ? '料金は' + (store === '営業' ? '業者' : '一般') + 'の料金表で出しています。' : '') + '</div>';
+          }
+        }
+        html += v.plans.map(function (q0) {
+          var q = plan(q0.grade);
           var on = q.grade === sel;
           return '<button type="button" data-rpg="' + esc(q.grade) + '" style="display:block;width:100%;text-align:left;margin:0 0 6px;padding:10px 12px;border-radius:10px;border:2px solid ' + (on ? 'var(--accent,#1f6feb)' : 'var(--line,#ddd)') + ';background:' + (on ? 'rgba(31,111,235,.08)' : 'transparent') + ';font-size:15px">' +
             '<b>' + esc(q.grade) + '</b>' + (q.grade === v.grade ? '（今）' : '') + '<span style="float:right">' + (q.price ? '¥' + Number(q.price).toLocaleString() + '<small>（税込）</small>' : '<span class="meta">料金表になし</span>') + '</span>' +
             '<div class="meta">' + (q.until ? '保証期限 ' + esc(q.until) : '修理日が決まると保証期限が入ります') + (q.warns.length ? '　<span style="color:#B42318">注意あり</span>' : '') + '</div></button>';
         }).join('');
         html += '<div class="lbl2">金額（受注シート・税込）</div><input class="f" type="number" inputmode="numeric" id="rpAmt" value="' + esc(amt) + '">';
-        if (v.tripFee) html += '<div class="note">出張費 ¥' + Number(v.tripFee).toLocaleString() + ' を足した金額です（料金表の金額＋出張費）</div>';
-        html += '<div class="meta">' + (p.price ? '料金表：¥' + Number(p.base || p.price).toLocaleString() + (v.tripFee ? ' ＋ 出張費 ¥' + Number(v.tripFee).toLocaleString() + ' ＝ ¥' + Number(p.price).toLocaleString() : '') + '（税込）' + (String(amt) !== String(p.price) ? ' <button type="button" class="mini" data-rpprice="' + p.price + '">この金額にする</button>' : '') : '料金表にないので、金額を入れてください') + '</div>';
+        if (fee()) html += '<div class="note">出張費 ¥' + Number(fee()).toLocaleString() + ' を足した金額です（料金表の金額＋出張費）</div>';
+        html += '<div class="meta">' + (p.price ? '料金表：¥' + Number(p.base || p.price).toLocaleString() + (fee() ? ' ＋ 出張費 ¥' + Number(fee()).toLocaleString() + ' ＝ ¥' + Number(p.price).toLocaleString() : '') + '（税込）' + (String(amt) !== String(p.price) ? ' <button type="button" class="mini" data-rpprice="' + p.price + '">この金額にする</button>' : '') : '料金表にないので、金額を入れてください') + '</div>';
         if (p.warns && p.warns.length) html += '<div class="warnbox" style="margin-top:8px">' + p.warns.map(esc).join('<br><br>') + '</div>';
         if (v.done) html += '<div class="note" style="margin-top:8px">修理は終わっています。保証書・領収書を渡していれば、作り直してください</div>';
         html += '<div class="two" style="margin-top:12px"><button data-a="0">やめる</button><button class="danger" data-a="1">変更する</button></div></div>';
@@ -3650,17 +3668,25 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
       bg.addEventListener('click', function (e) {
         var b = e.target.closest('[data-rpg]');
         var a = e.target.getAttribute('data-a');
+        var sb = e.target.closest('[data-rpst]');
+        if (sb) {
+          amt = $('rpAmt').value;
+          store = sb.getAttribute('data-rpst');
+          var pr2 = plan(sel).price;
+          if (!touched) amt = store === v.store && sel === v.grade ? String(v.amount || '') : (pr2 ? String(pr2) : amt);
+          draw(); return;
+        }
         if (b) {
           amt = $('rpAmt').value;
           sel = b.getAttribute('data-rpg');
           var pr = plan(sel).price;
-          if (!touched) amt = sel === v.grade ? String(v.amount || '') : (pr ? String(pr) : '');
+          if (!touched) amt = sel === v.grade && store === v.store ? String(v.amount || '') : (pr ? String(pr) : '');
           draw(); return;
         }
         var pb = e.target.closest('[data-rpprice]');
         if (pb) { amt = pb.getAttribute('data-rpprice'); touched = false; draw(); return; }
         if (e.target === bg || a === '0') { bg.remove(); resolve(null); return; }
-        if (a === '1') { var r = { grade: sel, amount: $('rpAmt').value }; bg.remove(); resolve(r); }
+        if (a === '1') { var r = { grade: sel, amount: $('rpAmt').value, store: store }; bg.remove(); resolve(r); }
       });
       bg.addEventListener('input', function (e) { if (e.target.id === 'rpAmt') { amt = e.target.value; touched = true; } });
       document.body.appendChild(bg);
@@ -3674,9 +3700,9 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
       loading(false);
       return replanSheet(v).then(function (r) {
         if (!r) return;
-        if (r.grade === v.grade && String(r.amount) === String(v.amount || '')) { toast('変わっていません'); return; }
+        if (r.grade === v.grade && String(r.amount) === String(v.amount || '') && (r.store || '') === (v.store || '')) { toast('変わっていません'); return; }
         loading(true);
-        return call('orderPlan', { key: key, grade: r.grade, amount: r.amount }).then(function (d) {
+        return call('orderPlan', { key: key, grade: r.grade, amount: r.amount, store: r.store }).then(function (d) {
           listCache = null; calData = null;
           if (current && current.key === key) { current = d; renderOrder(false); }
           okToast((d.notes || []).join('。'));
@@ -3684,6 +3710,44 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
           if (chW.length) return releaseAsk(d.no, 0, false).then(function (m) { if (m) return releaseRun(key, m); }); // プランに合わないモジュール（11/27c〜）
           if (d.warns && d.warns.length) confirmSheet(d.warns.join('\n\n'), 'わかった');
         });
+      });
+    }).catch(function (er) { toast(er.message); }).then(function () { loading(false); });
+  });
+
+  // ---- 電話番号を直す（12/02d〜）----
+  function telSheet(d) {
+    return new Promise(function (resolve) {
+      var bg = document.createElement('div');
+      bg.className = 'sheet-bg';
+      bg.innerHTML = '<div class="sheet"><p><b>電話番号を' + (d.phone ? '直す' : '入れる') + '</b>（' + esc(d.no) + '　' + esc(d.name) + '）</p>' +
+        '<input class="f" id="tfTel" type="tel" inputmode="tel" autocomplete="off" value="' + esc(d.phoneOwn || d.phone || '') + '" placeholder="例 090-1234-5678">' +
+        '<div class="note">受注シートの「電話番号」を書きかえます。携帯の番号は 090-1234-5678 の形にそろえます' + (d.rerepair && !d.phoneOwn && d.phone ? '。今は元の修理の番号が出ています（ここで入れると、この再修理だけの番号になります）' : '') + '</div>' +
+        '<div class="two" style="margin-top:12px"><button data-a="0">やめる</button><button class="danger" data-a="1">保存</button></div></div>';
+      bg.addEventListener('click', function (e) {
+        var a = e.target.getAttribute('data-a');
+        if (e.target === bg || a === '0') { bg.remove(); resolve(null); return; }
+        if (a === '1') {
+          var t = $('tfTel').value.trim(), n = t.replace(/[０-９]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 65248); }).replace(/\D/g, '');
+          if (t && (n.length < 9 || n.length > 13)) { toast('電話番号を確かめてください（数字 9〜13桁）'); return; }
+          bg.remove(); resolve({ phone: t });
+        }
+      });
+      document.body.appendChild(bg);
+      setTimeout(function () { var t = $('tfTel'); if (t) t.focus(); }, 50);
+    });
+  }
+  document.addEventListener('click', function (e) {
+    if (!current || location.hash.indexOf('#/order/') !== 0 || !e.target.closest('[data-telfix]')) return;
+    var key = current.key, before = current.phoneOwn || '';
+    telSheet(current).then(function (r) {
+      if (!r) return;
+      if (r.phone === before) { toast('変わっていません'); return; }
+      if (!r.phone && !before) return;
+      loading(true);
+      return call('orderPhone', { key: key, phone: r.phone }).then(function (d) {
+        listCache = null; calData = null;
+        if (current && current.key === key) { current = d; renderOrder(false); }
+        okToast((d.notes || []).join('。'));
       });
     }).catch(function (er) { toast(er.message); }).then(function () { loading(false); });
   });
