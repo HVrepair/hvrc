@@ -474,7 +474,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-03a';
+  var SCREEN_VERSION = '2026-12-03b';
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
   var IN_GAS = !!(window.google && google.script && google.script.run);
@@ -624,6 +624,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
   // 高速化（12/02f〜）：「修理の一覧」は Cloudflare から読む（サーバーが「使う」と言ったときだけ。だめなら今までどおり Apps Script へ）
   // 12/02g〜：どの画面を Cloudflare から読むかは、サーバーが決める（fastActions）。「更新」を押した直後の数秒は Apps Script から
   var FAST = { url: '', off: 0, acts: ['list'], freshUntil: 0 };
+  var FAST_READ = /^(me|list|cal|order|orderPf|orderPlanView|mypage|stats|profit|fl|bidGuide|planRank|stockFit|canAccept|canOptions|canMonth|canDay|jobHidden|reReasons|rePrev|photoList|tripFee|pushStatus|cntCharge|cntChargePf|cntInspectView|cntLog|cntTrace|cntUnit|cntPlan|cntStuck|invHome|invUnit|invModule|invCharge|invCaseInfo|invNewPlan|invPre|invBuyList|invSellers|invSupStats|invJunkPast|newForm|newIndex|newFind|newLookup|ktView|etcView|kgView|wkNow|wkMonth|wkDay|wkPace|impView|dtestView|todoList|leaveMonth)$/; // 見るだけの操作（Apps Script の HV_MIR.READ と同じ＋α）
   try { FAST.url = localStorage.getItem('hv_fast') || ''; var fa = localStorage.getItem('hv_fast_a'); if (fa) FAST.acts = JSON.parse(fa); } catch (e) { /* なくても動く */ }
   function fastSet(u, acts) {
     if (u === undefined) return;
@@ -650,7 +651,8 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
   function callRaw0(action, payload) {
     if (FRESH && /^(list|cal|mypage|jobHidden|reReasons|stats|profit)$/.test(action)) { payload = Object.assign({}, payload || {}, { fresh: true }); FRESH = false; }
     // 押す操作には番号を付ける（12/02h〜）：Cloudflare と Apps Script の両方に届いても、1回だけ行う
-    if (/^(check|flag)$/.test(action) && !(payload && payload._op)) payload = Object.assign({}, payload || {}, { _op: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6) });
+    // 12/03b〜：Cloudflare で受ける「押す操作」（見るだけの操作でないもの）にも付ける
+    if ((/^(check|flag)$/.test(action) || (FAST.acts.indexOf(action) >= 0 && !FAST_READ.test(action))) && !(payload && payload._op)) payload = Object.assign({}, payload || {}, { _op: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6) });
     if (!IN_GAS && FAST.url && token && FAST.acts.indexOf(action) >= 0 && !(payload && payload.fresh) && Date.now() > FAST.off && Date.now() > FAST.freshUntil) {
       var pl = payload;
       return fastCall(action, pl).catch(function (er) {
@@ -1071,12 +1073,13 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     for (var i = 0; i < first; i++) html += '<div class="dc empty"></div>';
     for (var day = 1; day <= last; day++) {
       var list = d.days[day] || [], wd = (first + day - 1) % 7, evs = (d.events || {})[day] || [], lvs = (d.leaves || {})[day] || [];
-      var room = max - Math.min(evs.length, 2);
+      var room = max - Math.min(evs.length, 3);
       html += '<button type="button" class="dc' + (wd === 0 ? ' sun' : wd === 6 ? ' sat' : '') + (day === d.today ? ' today' : '') + (day === opt.sel ? ' sel' : '') + '" ' + attr + '="' + day + '">' +
         '<span class="dtop"><span class="dn">' + day + '</span>' + (opt.mark ? opt.mark(day) : '') + (list.length ? '<span class="cnt">' + list.length + '件</span>' : '') + '</span>' +
         (lvs.length || (d.noOt || {})[day] ? '<span class="lvn">' + lvs.map(function (x) { return lvChip(x, false); }).join('') + ((d.noOt || {})[day] || []).map(function (x) { return '<span class="lvc noot">🚫' + esc(calShort(x.name)) + '</span>'; }).join('') + '</span>' : '') +
         (function () { var td = d.todos ? tdOfDay(d, day).filter(function (x) { return !x.done; }) : []; return td.length ? '<span class="tdb' + (td.some(function (x) { return x.late; }) ? ' late' : '') + '">✅' + (td.length > 1 ? td.length + ' ' : '') + esc(td.length === 1 ? td[0].title : 'やること') + '</span>' : ''; })() +
-        evs.slice(0, 2).map(function (ev) { return '<span class="evb' + (ev.private ? ' pv' : '') + '">' + (ev.private ? '👤' : '') + (ev.fixed ? '🔒' : '') + (ev.notify ? '🔔' : '') + esc((ev.time ? ev.time + ' ' : '') + ev.title) + '</span>'; }).join('') +
+        evs.slice(0, evs.length > 3 ? 2 : 3).map(function (ev) { return '<span class="evb' + (ev.private ? ' pv' : '') + '">' + (ev.private ? '👤' : '') + (ev.fixed ? '🔒' : '') + (ev.notify ? '🔔' : '') + esc((ev.time ? ev.time + ' ' : '') + ev.title) + '</span>'; }).join('') +
+        (evs.length > 3 ? '<span class="evb more">＋' + (evs.length - 2) + '件の予定</span>' : '') + // 12/03b：3つ目からの予定が出ていなかった（押すと下に全部出る）
         list.slice(0, Math.max(room, 1)).map(function (o) { return '<span class="rc' + (o.pct >= 100 ? ' done' : '') + '" style="border-left-color:' + calColor(o) + '">' + esc((o.time ? o.time + ' ' : '') + calShort(o.name)) + '</span>'; }).join('') +
         (list.length > Math.max(room, 1) ? '<span class="more">＋' + (list.length - Math.max(room, 1)) + '件</span>' : '') + '</button>';
     }
