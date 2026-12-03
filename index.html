@@ -474,7 +474,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-03b';
+  var SCREEN_VERSION = '2026-12-03d';
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
   var IN_GAS = !!(window.google && google.script && google.script.run);
@@ -1689,7 +1689,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     b.textContent = '⏱ ' + (c.cat === '未選択' ? '今の作業を選ぶ' : c.cat + ' ' + wkHm(wkMinSince(c.since)));
     b.classList.remove('hidden');
   }
-  setInterval(wkChip, 60000);
+  setInterval(function () { if (!document.hidden && wkS && wkS.working) wkChip(); }, 60000); // 12/03c：見えているときだけ（記録は作業を切り替えたときの1回だけで、ずっと測ってはいない）
   document.addEventListener('visibilitychange', function () { if (!document.hidden && wkS) wkLoad(); });
   function wkClose() { var x = document.getElementById('wkBg'); if (x) x.remove(); }
   function wkSheet(html) {
@@ -6006,6 +6006,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     var h = '';
     if (d.done) {
       h += '<div class="panel" style="border:2px solid #12B76A;background:#ECFDF3"><b>✓ 自動で棚に入れました（検査済み）</b>' +
+        (d.filedGroups && d.filedGroups.length > 1 ? '<div class="meta" style="color:#B54708;margin:4px 0">棚が分かれています：' + esc(d.filedGroups.map(function (g) { return g.label + ' ' + g.n + '本'; }).join('／')) + '</div><button type="button" class="btn sub" data-align="' + esc(d.unitNo) + '">⚖ 分かれた分をそろえる（現物を見て同じなら）</button>' : '') +
         '<div class="meta">分解で読んだ ' + d.read + '本：棚 ' + d.filed + '本・ジャンク ' + d.junk + '本' + (d.other ? '・もう修理に使った ' + d.other + '本' : '') + (d.pending.length || d.recheck.length ? '・結果待ち ' + (d.pending.length + d.recheck.length) + '本（結果が入れば、そのまま棚に入ります）' : '') + '</div>';
     } else {
       h += '<div class="panel" style="border:2px solid #2E90FA;background:#EFF8FF"><b>🤖 このユニットは、結果がそろうと自動で棚に入ります</b><div class="meta">ここで登録する必要はありません（人が入れると二重になるので、入れられないようにしています）</div>' +
@@ -6187,6 +6188,72 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
       draw(); document.body.appendChild(bg);
     });
   }
+  // ---- ユニットのQRシール（12/03c〜）----
+  function uqrSave(unitNo, v) {
+    var q = String(v || '').trim();
+    if (!q) return Promise.resolve(null);
+    loading(true);
+    return call('invUnitQr', { unitNo: unitNo, qr: q }).then(function (r) { okToast(r.note); return r; })
+      .catch(function (e) { toast(e.message); return null; }).then(function (r) { loading(false); return r; });
+  }
+  // ---- 検査の結果をそろえる（12/03c〜）：自動で棚に入れたあと、ちょっとしたずれで「19本＋1本」のように分かれたとき ----
+  function alignSheet(unitNo) {
+    return new Promise(function (resolve) {
+      loading(true);
+      call('impUnitPlan', { unitNo: unitNo }).then(function (d) {
+        loading(false);
+        var G = d.filedGroups || [];
+        if (G.length < 2) { toast(G.length ? '分かれていません（棚に入れた分は全部「' + G[0].label + '」です）' : 'まだ棚に入れたモジュールがありません（結果がそろうと自動で棚に入ります。そのあとで、そろえられます）'); resolve(null); return; }
+        var st = { to: G[0].key, from: {} };
+        G.slice(1).forEach(function (g) { st.from[g.key] = 1; });
+        var bg = document.createElement('div'); bg.className = 'sheet-bg';
+        var gtxt = function (g) {
+          return '<b>' + esc(g.label) + '</b>　' + g.n + '本' + (g.lo ? '（' + esc(g.lo) + (g.hi && g.hi !== g.lo ? '〜' + esc(g.hi) : '') + '）' : '') +
+            '<div class="meta">インピーダンス：' + esc(Object.keys(g.ivs || {}).map(function (k) { return k + '×' + g.ivs[k]; }).join('・') || '－') + '</div>' +
+            '<details><summary class="meta">モジュール（' + g.qrs.length + '本）</summary><div class="meta">' + esc(g.qrs.map(function (q) { return q.short + (q.iv || q.score ? '（' + [q.iv, q.score].filter(Boolean).join('・') + '）' : ''); }).join('　')) + '</div></details>';
+        };
+        var draw = function () {
+          var nv = $('alNote') ? $('alNote').value : '';
+          var tg = G.filter(function (g) { return g.key === st.to; })[0];
+          var n = G.filter(function (g) { return g.key !== st.to && st.from[g.key]; }).reduce(function (a, g) { return a + g.n; }, 0);
+          bg.innerHTML = '<div class="sheet" style="max-height:90vh;overflow:auto"><p style="margin-bottom:6px"><b>検査の結果をそろえる：' + esc(unitNo) + '</b></p>' +
+            '<div class="meta" style="margin-bottom:8px">棚に入れたモジュールが分かれています。現物・シールを見て、同じものなら少ないほうを多いほうに合わせてください。モジュール・棚の本数・検査の記録をまとめて直します（入れた人の名前が残ります）</div>' +
+            '<div class="lbl2">① 合わせる先（正しい棚）</div>' + G.map(function (g) { return '<div class="card tap' + (st.to === g.key ? ' sel' : '') + '" data-alto="' + esc(g.key) + '">' + (st.to === g.key ? '◉ ' : '○ ') + gtxt(g) + '</div>'; }).join('') +
+            '<div class="lbl2">② 合わせるもの</div>' + G.filter(function (g) { return g.key !== st.to; }).map(function (g) { var on = !!st.from[g.key]; return '<div class="card tap' + (on ? ' sel' : '') + '" data-alfrom="' + esc(g.key) + '">' + (on ? '☑ ' : '☐ ') + gtxt(g) + '</div>'; }).join('') +
+            '<input class="f" id="alNote" placeholder="メモ（任意。例：境目のずれ・シールは 21B+）" value="' + esc(nv) + '">' +
+            '<div class="two" style="margin-top:8px"><button type="button" data-a="0">やめる</button><button type="button" class="danger" data-a="1"' + (n ? '' : ' disabled style="opacity:.5"') + '>' + (n ? n + '本を「' + esc(tg.label) + '」にそろえる' : '合わせるものを選んでください') + '</button></div></div>';
+        };
+        bg.addEventListener('click', function (e) {
+          if (e.target.closest('summary')) return;
+          var t;
+          if ((t = e.target.closest('[data-alto]'))) { st.to = t.getAttribute('data-alto'); st.from = {}; G.forEach(function (g) { if (g.key !== st.to) st.from[g.key] = 1; }); draw(); return; }
+          if ((t = e.target.closest('[data-alfrom]'))) { var k = t.getAttribute('data-alfrom'); if (st.from[k]) delete st.from[k]; else st.from[k] = 1; draw(); return; }
+          var b = e.target.closest('[data-a]');
+          if (!b && e.target !== bg) return;
+          if (!b || b.getAttribute('data-a') === '0') { document.body.removeChild(bg); resolve(null); return; }
+          if (b.disabled) return;
+          var tg = G.filter(function (g) { return g.key === st.to; })[0];
+          b.disabled = true; loading(true);
+          call('impUnitAlign', { unitNo: unitNo, to: { w: tg.w, grade: tg.grade, rank: tg.rank }, from: Object.keys(st.from).filter(function (k) { return k !== st.to; }), note: $('alNote').value })
+            .then(function (r) { document.body.removeChild(bg); okToast(r.note); if (r.notes && r.notes.length) toast(r.notes.join('／')); invData = null; resolve(r); })
+            .catch(function (er) { b.disabled = false; toast(er.message); }).then(function () { loading(false); });
+        });
+        draw(); document.body.appendChild(bg);
+      }).catch(function (e) { loading(false); toast(e.message); resolve(null); });
+    });
+  }
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest && e.target.closest('[data-align]');
+    if (!t) return;
+    e.preventDefault();
+    var u = t.getAttribute('data-align');
+    alignSheet(u).then(function (r) {
+      if (!r) return;
+      var h = location.hash;
+      if (h.indexOf('#/inv/lot/') === 0) openCntUnit(decodeURIComponent(h.slice(10)));
+      else if (h === '#/inv/cinsp' && typeof ci !== 'undefined' && ci.unit && ci.unit.unitNo === u) { ci.auto = r; renderCntInspect(); }
+    });
+  });
   // ---- ユニットの追跡（このユニットのモジュールはどこへ） ----
   var cuData = null;
   document.addEventListener('click', function (e) {
@@ -6208,15 +6275,18 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     setNav('#/inv', '#/inv/clog');
     $('title').textContent = no;
     loading(true);
+    scanHandlers.lotuqr = function (v) { return uqrSave(no, v).then(function (r) { if (r) openCntUnit(no); }); };
     call('cntUnit', { unitNo: no }).then(function (u) {
       cuData = u;
       var r = u.result;
       var html = '<div class="head"><div class="big">' + esc(u.unitNo) + '</div><div class="meta">' + esc([u.kind, u.model, u.from ? (u.from.split('/')[1] || u.from) + ' の戻り' : u.supplier, u.state].filter(Boolean).join('・')) + '</div></div>';
-      html += '<table class="t"><tr><td style="white-space:nowrap">届いた</td><td>' + esc(u.arrived || '記録なし') + '</td></tr><tr><td style="white-space:nowrap">ばらした</td><td>' + esc(u.broke || '記録なし') + '</td></tr><tr><td style="white-space:nowrap">検査の登録</td><td>' + esc(u.inspected || 'まだ') + '</td></tr>' +
+      html += '<table class="t">' + (u.uqr || u.type ? '<tr><td style="white-space:nowrap">' + (u.uqr ? 'QRシール' : '種類') + '</td><td>' + (u.uqr ? esc(u.uqr) : '') + (u.type ? '<div class="meta">種類 ' + esc(u.type) + '</div>' : '') + '</td></tr>' : '') + '<tr><td style="white-space:nowrap">届いた</td><td>' + esc(u.arrived || '記録なし') + '</td></tr><tr><td style="white-space:nowrap">ばらした</td><td>' + esc(u.broke || '記録なし') + '</td></tr><tr><td style="white-space:nowrap">検査の登録</td><td>' + esc(u.inspected || 'まだ') + '</td></tr>' +
         (r ? '<tr><td style="white-space:nowrap">検査の結果</td><td>' + esc(r.grade) + '　2年 ' + r['2年'] + '・1年 ' + r['1年'] + '・半年 ' + r['半年'] + '・ジャンク ' + r['ジャンク'] + '（' + r.total + '本）<div class="meta">' + esc(r.detail) + '　' + esc(r.by) + '</div></td></tr>' : '') + '</table>';
       html += '<div class="h2">使った修理</div>' + (u.used.length ? '<table class="t">' + u.used.map(function (x) { return '<tr><td><a href="#/order/' + encodeURIComponent(x.key) + '">' + esc(x.no) + '</a></td><td class="meta">' + esc(x.at) + '</td><td class="n">' + x.n + '本</td></tr>'; }).join('') + '</table>' : '<div class="empty">まだ使っていません</div>');
       html += '<div class="h2">まだ残っている</div>' + (u.left.length ? '<table class="t">' + u.left.map(function (x, i) { return '<tr><td>' + esc(x.where) + (x.range ? '<div class="meta">数値 ' + esc(x.range) + '</div>' : '') + '</td><td class="n">' + x.n + '本</td><td style="width:1%">' + (x.shelf ? '<button type="button" class="mini" style="white-space:nowrap" data-lfix="' + i + '">直す</button>' : '') + '</td></tr>'; }).join('') + '</table>' +
         '<div class="note">検査のあとで種類・ランクのちがいがわかったら「直す」で正しい棚に付け替えられます（ユニット・数値はそのまま）</div>' : '<div class="empty">ありません</div>');
+      if (u.left.filter(function (x) { return x.shelf; }).length >= 2) html += '<button class="btn sub" data-align="' + esc(u.unitNo) + '">⚖ 分かれた分をそろえる（19本＋1本 など）</button>';
+      html += '<details style="margin-top:14px"><summary class="meta">ケースのラベルが読めない・はがれているとき：QRシールを' + (u.uqr ? '付け直す' : '付ける') + '</summary>' + scanBox('lotuqr', 'ユニットのQRシール') + '</details>';
       var unmeas = u.left.some(function (x) { return /^未計測/.test(x.where); });
       if (u.state === '再販用ユニット') html += '<button class="btn sub" data-lresale="undo" style="margin-top:12px">再販用ユニットをやめて、計測待ちに戻す</button>';
       else if (unmeas && ['計測待ち', '分解中', '分解済み'].indexOf(u.state) >= 0) html += '<button class="btn sub" data-lresale="do" style="margin-top:12px">📦 検査しないで再販用ユニットにする</button>';
@@ -6257,7 +6327,8 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
           return '<div class="meta">・' + esc(s.label) + '　<b>' + s.n + '本</b>' + (s.range ? '（' + esc(s.range) + '）' : '') + '<details><summary class="meta">モジュール</summary><div class="meta">' + esc(s.qrs.join('・')) + '</div></details></div>';
         }).join('') + '</div>' : '') +
         (x.junkList && x.junkList.length ? '<div class="meta"><b>ジャンクへ</b>：' + esc(x.junkList.join('・')) + '</div>' : '') +
-        (x.notes && x.notes.length ? '<div class="meta" style="color:#B54708">' + esc(x.notes.join('／')) + '</div>' : '') + '</div>';
+        (x.notes && x.notes.length ? '<div class="meta" style="color:#B54708">' + esc(x.notes.join('／')) + '</div>' : '') +
+        (x.unit && x.shelves && x.shelves.length > 1 ? '<button type="button" class="btn sub" data-align="' + esc(x.unit) + '" style="margin-top:6px">⚖ 分かれた分をそろえる（現物を見て同じなら）</button>' : '') + '</div>';
     }).join('');
   }
   function renderImp() {
@@ -6281,7 +6352,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
           var rk = Object.keys(u.ranks || {}).map(function (k) { return k + ' ' + u.ranks[k] + '本'; }).join('・');
           return '<div class="panel"><b><a href="#/inv/lot/' + encodeURIComponent(u.unit) + '">' + esc(u.unit) + '</a></b>　' + esc(u.text) +
             '<div class="meta">測った ' + u.measured + '本（分解で読んだ ' + u.total + '本のうち）' + (rk ? '・ランク：' + esc(rk) : '') + '</div>' +
-            (u.split ? '<div class="meta" style="color:#B54708">等級が分かれています。組むときは等級ごとに分けてください</div>' : '') + '</div>';
+            (u.split ? '<div class="meta" style="color:#B54708">等級が分かれています。組むときは等級ごとに分けてください（ちょっとしたずれで同じものなら、棚に入ったあとで「そろえる」）</div><button type="button" class="mini" data-align="' + esc(u.unit) + '">⚖ そろえる</button>' : '') + '</div>';
         }).join('');
       }
       html += autoFileHtml(d.auto);
@@ -6626,7 +6697,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
   });
 
   // ---- 入庫 ----
-  var inMode = '戻り', inUnit = '', inLast = null, inCell = 'G2', inType = '', inResale = false;
+  var inMode = '戻り', inUnit = '', inLast = null, inCell = 'G2', inType = '', inResale = false, inUQr = ''; // inUQr：ユニットのQRシール（12/03c〜）
   // 戻りのまとめて入庫（11/29a〜）：チェックしたユニットを全部入庫。G2・G3 はユニットごと。ケースはあとで1台ずつ（なくても可）
   var inBulk = null, inChk = {}, inBkCell = {}, inBulkLast = null, inBkCase = '';
   // ユニットの種類（見込み）：G2-1〜G3。わからなければ G2・G3 だけ
@@ -6638,8 +6709,18 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     $('title').textContent = '入庫';
     if (!sellerBusy) sellerData = null; // 開くたびに出品者の記録を読み直す（ほかの iPad で登録した分も出るように）
     loading(true);
-    invLoad(true).then(function () { inUnit = ''; inLast = null; inBulk = null; inChk = {}; inBkCell = {}; inBulkLast = null; inBkCase = ''; renderInbound(); }).catch(function (e) { toast(e.message); }).then(function () { loading(false); });
+    invLoad(true).then(function () { inUnit = ''; inLast = null; inBulk = null; inChk = {}; inBkCell = {}; inBulkLast = null; inBkCase = ''; inUQr = ''; renderInbound(); }).catch(function (e) { toast(e.message); }).then(function () { loading(false); });
     scanHandlers.incase = function (v) { return doInbound(v); };
+    // ユニットのQRシール（12/03c〜）：1台ずつは入庫といっしょに、まとめて入庫・仕入れのあとは選んだユニットに
+    scanHandlers.inuqr = function (v) { inUQr = String(v || '').trim(); renderInbound(); var el = document.querySelector('[data-scan="incase"]'); if (el) el.focus(); };
+    scanHandlers.bkuqr = function (v) {
+      if (!inBkCase || !inBulkLast) return;
+      return uqrSave(inBkCase, v).then(function (r) { if (!r) return; inBulkLast.units.forEach(function (u) { if (u.unitNo === r.unitNo) u.uqr = r.qr; }); renderInbound(); });
+    };
+    scanHandlers.buyuqr = function (v) {
+      if (!buyCaseUnit || !buyLast) return;
+      return uqrSave(buyCaseUnit, v).then(function (r) { if (!r) return; (buyLast.units || []).forEach(function (u) { if (u.unitNo === r.unitNo) u.uqr = r.qr; }); renderInbound(); });
+    };
     scanHandlers.bkcase = function (v) { // まとめて入庫のあとで、ケースを1台ずつ（11/29a〜）
       if (!inBkCase || !inBulkLast) return;
       return call('invBuyCase', { unitNo: inBkCase, caseSerial: v }).then(function (r) {
@@ -6678,7 +6759,8 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
       if (inUnit) html += '<div class="lbl2">② 種類（G2-1〜G3。わからなければ G2・G3 だけ）</div><div class="seg wrap">' + UTYPES.map(function (x) { return '<button data-intype="' + x[0] + '"' + (utypeVal(inType, inCell) === x[0] ? ' class="on"' : '') + '>' + x[1] + '</button>'; }).join('') + '</div>' +
         '<div class="lbl2">③ 検査する？</div><div class="seg"><button data-inresale="0"' + (!inResale ? ' class="on"' : '') + '>ふつうに入れる（検査する）</button><button data-inresale="1"' + (inResale ? ' class="on"' : '') + '>再販用ユニットにする</button></div>' +
         (inResale ? '<div class="note">検査しないで、そのまま「再販用ユニット」に入れます（ヤフオクなどでユニットのまま売る分）</div>' : '') +
-        '<div class="lbl2">④ ユニットケースのバーコードを読む</div>' + scanBox('incase', 'ケースの製造番号') +
+        '<div class="lbl2">④ ユニットケースのラベル（バーコードかQR）を読む</div>' + scanBox('incase', 'ケースの製造番号') +
+        '<div class="note">放電テスト・インピーダンス検査で、このラベルを読めばユニットの番号と種類が自動で入ります（バーコードでもQRでも、どちらでもよい）</div>' +
         '<button class="btn sub" data-innocase="1">ケースの番号なしで入庫する</button>';
     } else {
       html += buyHtml(d);
@@ -6729,7 +6811,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
         (buyLast.label !== '-' ? '<br>ラベルに <b>' + esc(buyLast.label) + '</b> を書いてください' : '') + '</div>';
       if (buyLast.units && buyLast.units.length) {
         h += '<div class="lbl2">ケースのバーコード（あとでも可）：番号を選んで読む</div>' + buyLast.units.map(function (u) {
-          return '<div class="card tap' + (buyCaseUnit === u.unitNo ? ' sel' : '') + '" data-buycase="' + esc(u.unitNo) + '"><div class="row1"><span class="no">' + esc(u.unitNo) + '</span><span class="date">' + esc(u.caseSerial ? 'ケース ' + u.caseSerial : '') + '</span></div><div class="meta">' + esc(u.model) + (u.resale ? '　→ 再販用ユニット' : '') + '</div></div>';
+          return '<div class="card tap' + (buyCaseUnit === u.unitNo ? ' sel' : '') + '" data-buycase="' + esc(u.unitNo) + '"><div class="row1"><span class="no">' + esc(u.unitNo) + '</span><span class="date">' + esc((u.caseSerial ? 'ケース ' + u.caseSerial : '') + (u.uqr ? '・QR ✓' : '')) + '</span></div><div class="meta">' + esc(u.model) + (u.resale ? '　→ 再販用ユニット' : '') + '</div></div>';
         }).join('');
         if (buyCaseUnit) h += scanBox('buycase', buyCaseUnit + ' のケースの製造番号');
       }
@@ -6930,7 +7012,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
         (inBulkLast.notes.length ? '<br>' + esc(inBulkLast.notes.join('／')) : '') + '</div>';
       if (inBulkLast.units.length) {
         h += '<div class="lbl2">ケースのバーコード（あとでも可）：番号を選んで読む</div>' + inBulkLast.units.map(function (u) {
-          return '<div class="card tap' + (inBkCase === u.unitNo ? ' sel' : '') + '" data-bkcase="' + esc(u.unitNo) + '"><div class="row1"><span class="no">' + esc(u.unitNo) + '</span><span class="date">' + esc(u.caseSerial ? 'ケース ' + u.caseSerial : u.cell) + '</span></div><div class="meta">' + esc(u.model) + '　' + esc(u.order) + '</div></div>';
+          return '<div class="card tap' + (inBkCase === u.unitNo ? ' sel' : '') + '" data-bkcase="' + esc(u.unitNo) + '"><div class="row1"><span class="no">' + esc(u.unitNo) + '</span><span class="date">' + esc((u.caseSerial ? 'ケース ' + u.caseSerial : u.cell) + (u.uqr ? '・QR ✓' : '')) + '</span></div><div class="meta">' + esc(u.model) + '　' + esc(u.order) + '</div></div>';
         }).join('');
         if (inBkCase) h += scanBox('bkcase', inBkCase + ' のケースの製造番号');
       }
@@ -6978,14 +7060,14 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     }).catch(function (e) { toast(e.message); }).then(function () { loading(false); });
   }
   function doInbound(serial) {
-    var p = { kind: inMode, caseSerial: serial || '', cell: inCell, type: inType, resale: inMode === '戻り' && inResale };
+    var p = { kind: inMode, caseSerial: serial || '', cell: inCell, type: inType, resale: inMode === '戻り' && inResale, unitQr: inMode === '戻り' ? inUQr : '' };
     if (inMode === '戻り') { if (!inUnit) { toast('先に届いたユニットを選んでください'); return; } p.unitNo = inUnit; }
     else {
       p.model = $('inModel').value; p.supplier = $('inSup').value; p.price = $('inPrice').value; p.oldNo = $('inOld').value;
       if (!p.model) { toast('車種を選んでください'); return; }
     }
     return call('invInbound', p).then(function (r) {
-      inLast = r; inUnit = ''; inType = ''; inCell = 'G2'; inResale = false;
+      inLast = r; inUnit = ''; inType = ''; inCell = 'G2'; inResale = false; inUQr = '';
       return invLoad(true).then(renderInbound);
     }).catch(function (e) { toast(e.message); });
   }
@@ -7103,7 +7185,8 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
   document.addEventListener('click', function (e) {
     if (location.hash.indexOf('#/inv') !== 0) return;
     var t;
-    if ((t = e.target.closest('[data-inmode]'))) { inMode = t.getAttribute('data-inmode'); inUnit = ''; inLast = null; renderInbound(); return; }
+    if ((t = e.target.closest('[data-inmode]'))) { inMode = t.getAttribute('data-inmode'); inUnit = ''; inLast = null; inUQr = ''; renderInbound(); return; }
+    if ((t = e.target.closest('[data-inuqrclr]'))) { inUQr = ''; renderInbound(); var qel = document.querySelector('[data-scan="inuqr"]'); if (qel) qel.focus(); return; }
     if ((t = e.target.closest('[data-inunit]'))) { inUnit = t.getAttribute('data-inunit'); renderInbound(); return; }
     if ((t = e.target.closest('[data-inbulk]'))) { inBulk = t.getAttribute('data-inbulk') === '1'; inLast = null; if (!inBulk) inBulkLast = null; renderInbound(); return; }
     if ((t = e.target.closest('[data-bkchk]'))) { var bu = t.getAttribute('data-bkchk'); inChk[bu] = !inChk[bu]; renderInbound(); return; }
