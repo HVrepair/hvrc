@@ -474,7 +474,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-02h';
+  var SCREEN_VERSION = '2026-12-03a';
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
   var IN_GAS = !!(window.google && google.script && google.script.run);
@@ -1606,7 +1606,9 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
       '<div style="display:flex;gap:8px">' +
       '<button type="button" class="btn" data-ktpunch="出勤" style="flex:1;font-size:17px;padding:12px 0' + (working ? ';opacity:.45' : '') + '">出勤</button>' +
       '<button type="button" class="btn" data-ktpunch="退勤" style="flex:1;font-size:17px;padding:12px 0;background:#B54708' + (!working ? ';opacity:.45' : '') + '">退勤</button></div>' +
-      '<div class="meta" style="margin-top:6px">今月の残業 <b>' + esc(d.sum.ot || '0:00') + '</b>（あと ' + esc(d.sum.otLeft) + '／月' + d.sum.otMax + '時間）' + (d.sum.otOver ? '　<b style="color:#B42318">上限をこえています</b>' : '') + '</div>' + ktCardLeave() + '</div>';
+      '<div class="meta" style="margin-top:6px">今月の残業 <b>' + esc(d.sum.ot || '0:00') + '</b>（あと ' + esc(d.sum.otLeft) + '／月' + d.sum.otMax + '時間）' + (d.sum.otOver ? '　<b style="color:#B42318">上限をこえています</b>' : '') + '</div>' +
+      (d.law && d.law.warns.some(function (w) { return w.lv === 'red'; }) ? '<div class="meta" style="color:#B42318;margin-top:4px">🚫 ' + esc(d.law.warns.filter(function (w) { return w.lv === 'red'; })[0].text) + ' <a href="#/kt">くわしく ›</a></div>' : '') +
+      ktCardLeave() + '</div>';
   }
   /** マイページのカード：今月の休み（公休・有休の残り・年5日） */
   function ktCardLeave() {
@@ -1919,6 +1921,15 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     Promise.all([call('ktView', { ym: ym || '', staffId: ktStaff }), call('leaveMonth', { ym: ym || '', staffId: ktStaff }).catch(function () { return null; })])
       .then(function (r) { ktData = r[0]; if (r[1]) lvData = r[1]; if (location.hash.indexOf('#/kt') === 0) renderKt(); }).catch(function (e) { toast(e.message); });
   }
+  // 36協定の注意（12/03a〜）：赤＝上限をこえた・違反のおそれ／黄＝上限の8割に近い。店長・管理者には全員の分も
+  function ktLawHtml(d) {
+    var box = function (ws) { return ws.map(function (w) { return '<div style="color:' + (w.lv === 'red' ? '#B42318' : '#B54708') + '">' + (w.lv === 'red' ? '🚫 ' : '⚠ ') + esc(w.text) + '</div>'; }).join(''); };
+    var h = '';
+    if (d.law && d.law.warns.length) h += '<div class="warnbox" style="margin-bottom:8px"><b>36協定・休憩の注意（' + esc(d.name) + 'さん）</b>' + box(d.law.warns) + '</div>';
+    var others = (d.lawAll || []).filter(function (x) { return x.id !== d.staffId; });
+    if (others.length) h += '<div class="warnbox" style="margin-bottom:8px;background:#FEF3F2"><b>ほかのスタッフの注意</b>' + others.map(function (x) { return '<div style="margin-top:4px"><b>' + esc(x.name) + 'さん</b>' + box(x.warns) + '</div>'; }).join('') + '</div>';
+    return h;
+  }
   function renderKt() {
     var d = ktData, s = d.sum;
     var L = lvData && lvData.me && String(lvData.me.staffId) === String(d.staffId) && lvData.y === d.y && lvData.m === d.m ? lvData : null;
@@ -1927,7 +1938,9 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     if (d.boss && d.staff) html += '<div class="seg wrap" style="margin-bottom:8px">' + d.staff.map(function (x) { return '<button type="button" data-ktstaff="' + esc(x.id) + '"' + (x.id === d.staffId ? ' class="on"' : '') + '>' + esc(x.name) + '</button>'; }).join('') + '</div>';
     html += '<div class="card"><div class="meta" style="font-size:14px;color:var(--text);line-height:1.8">出勤日数 <b>' + s.att + '</b>日（半休は0.5日）　有休 <b>' + s.paid + '</b>日<br>' +
       '総時間 <b>' + esc(s.total) + '</b>　普通 <b>' + esc(s.normal) + '</b>　残業 <b>' + esc(s.ot) + '</b>' + (s.night !== '0:00' ? '　深夜 <b>' + esc(s.night) + '</b>' : '') + '<br>' +
-      '残業の残り <b style="color:' + (s.otOver ? '#B42318' : '#067647') + '">' + esc(s.otLeft) + '</b>（月' + s.otMax + '時間まで）</div></div>';
+      '残業の残り <b style="color:' + (s.otOver ? '#B42318' : '#067647') + '">' + esc(s.otLeft) + '</b>（月' + s.otMax + '時間まで）' +
+      (d.law ? '<br>今年度の残業 <b>' + esc(d.law.ytd) + '</b>（36協定：月' + d.law.set.m + '時間・年' + d.law.set.y + '時間まで）' : '') + '</div></div>';
+    html += ktLawHtml(d);
     if (L) html += lvTopHtml(L);
     html += ktLv ? ktLvPanel() : '<button type="button" class="btn" data-ktlv="on" style="background:#1570EF;margin-bottom:8px">📅 休みを入れる・取り消す（日を選んでまとめて）</button><div class="meta" style="margin:-4px 0 8px">日を押すと、その日の打刻を直す・休みの🔒・取消</div>';
     html += '<div class="card" style="padding:0;overflow-x:auto"><table class="kttb" style="width:100%;border-collapse:collapse;font-size:13px"><tr style="background:#eef1f5"><th>日</th><th>出勤</th><th>退勤</th><th>休暇</th><th>普通</th><th>残業</th><th>計</th></tr>' +
@@ -1936,11 +1949,13 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
         var on = !ktLv && ktSel === x.d, pick = ktLv && ktLv.sel[x.d];
         var lvTxt = (x.lv && x.lv.length) ? x.lv.map(ktLvLabel).join('・') : x.leave;
         var row = '<tr data-ktday="' + x.d + '" style="cursor:pointer;' + (x.red ? 'color:#c00;' : '') + (pick ? 'background:#D1E9FF;' : on ? 'background:#FFFAEB;' : x.d % 2 ? 'background:#f6f6f6;' : '') + '">' +
-          '<td>' + (ktLv ? (pick ? '☑ ' : '☐ ') : '') + (x.flag ? '<b title="打刻がそろっていない">' + esc(x.flag) + '</b> ' : '') + x.d + '(' + x.wd + ')</td><td>' + mk(x.in, x.inMark) + '</td><td>' + mk(x.out, x.outMark) + (x.outNext ? '<small>翌</small>' : '') + '</td><td><small' + (x.lv && x.lv.length ? ' style="color:#175CD3"' : '') + '>' + esc(lvTxt) + '</small></td>' +
+          '<td>' + (ktLv ? (pick ? '☑ ' : '☐ ') : '') + (x.warns && x.warns.length ? '<b style="color:#B54708" title="注意">⚠</b>' : '') + (x.flag ? '<b title="打刻がそろっていない">' + esc(x.flag) + '</b> ' : '') + x.d + '(' + x.wd + ')</td><td>' + mk(x.in, x.inMark) + '</td><td>' + mk(x.out, x.outMark) + (x.outNext ? '<small>翌</small>' : '') + '</td><td><small' + (x.lv && x.lv.length ? ' style="color:#175CD3"' : '') + '>' + esc(lvTxt) + '</small></td>' +
           '<td>' + esc(x.normal) + '</td><td>' + (x.ot ? '<b>' + esc(x.ot) + '</b>' : '') + '</td><td>' + esc(x.total) + '</td></tr>';
         var dayLv = on ? lvDayHtml(x.iso) : '';
         if (on && x.future) row += '<tr><td colspan="7" style="background:#FFFAEB;padding:8px;white-space:normal;text-align:left">' + (dayLv || '<div class="meta">休みを入れるときは「📅 休みを入れる・取り消す」から</div>') + '</td></tr>';
         if (on && !x.future) row += '<tr><td colspan="7" style="background:#FFFAEB;padding:8px;white-space:normal;text-align:left">' + dayLv +
+          (x.warns && x.warns.length ? '<div class="warnbox" style="margin:0 0 8px">' + x.warns.map(function (w) { return '⚠ ' + esc(w); }).join('<br>') + '</div>' : '') +
+          (x.brkMin ? '<div class="meta">休憩 ' + Math.round(x.brkMin) + '分を引いています</div>' : '') +
           '<div class="meta">' + d.m + '/' + x.d + ' の打刻を直す・足す（直した打刻は出勤簿に「＊」、足した打刻は「＋」が付きます。空にすると取り消し）</div>' +
           '<div style="display:flex;gap:6px;align-items:center;margin:6px 0"><input class="f" type="time" id="ktIn" value="' + esc(x.in ? ('0' + x.in).slice(-5) : '') + '" style="flex:1;margin:0"><span>〜</span><input class="f" type="time" id="ktOut" value="' + esc(x.out ? ('0' + x.out).slice(-5) : '') + '" style="flex:1;margin:0"></div>' +
           '<input class="f" id="ktMemo" placeholder="理由（押し忘れ・直行直帰など）">' +
@@ -1948,7 +1963,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
         return row;
       }).join('') + '</table></div>';
     if (L) html += lvBottomHtml(L);
-    html += '<div class="note">全日：働いた時間から昼休憩1時間（6時間をこえた日）を引いて、8時間をこえた分が残業。半休の日（休みの画面で午前・午後を入れた日）：休憩なしで4時間をこえた分が残業。深夜（深夜手当）は22時〜翌5時（法律の深夜の時間帯）。</div>';
+    html += '<div class="note">休憩：出勤〜退勤が8時間をこえた日は1時間を引きます（法律で1時間の休憩が必要）。6時間をこえて休憩が引かれていない日は ⚠（45分以上の休憩が必要）。<br>全日：働いた時間から昼休憩1時間（12〜13時をまたいで6時間をこえた日）を引いて、8時間をこえた分が残業。半休の日（休みの画面で午前・午後を入れた日）：休憩なしで4時間をこえた分が残業。深夜（深夜手当）は22時〜翌5時（法律の深夜の時間帯）。</div>';
     if (d.boss) html += '<button type="button" class="btn" data-ktpdf="' + d.y + '-' + (d.m < 10 ? '0' : '') + d.m + '" style="background:#475467">📄 ' + d.m + '月の出勤簿PDFを作る（Dropboxの出勤簿フォルダへ）</button><div class="meta" style="margin-top:4px">毎月1日の朝7時台に、先月の分を自動で作ります</div>';
     $('main').innerHTML = html;
   }
@@ -2986,6 +3001,9 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     if (s.loading) return '<div class="meta">📝 注意事項のサイン（業者様）：調べています…</div>';
     if (s.err) return '<div class="meta">📝 注意事項のサイン（業者様）：読めませんでした（' + esc(s.err) + '） <button type="button" class="mini" data-bizsignre="1">もう一度</button></div>';
     if (!s.need) return '';
+    // 前にサインをもらった業者様は免除（12/03a〜）
+    if (!s.done && s.exempt) return '<div class="meta" style="color:#027A48">📝 注意事項のサイン：<b>免除</b>（' + esc(s.exempt.at) + ' の ' + esc(s.exempt.no) + ' で ' + esc(s.exempt.signer) + ' 様からもらっています）' +
+      ' <button type="button" class="mini" data-bizsign="1">この修理でももらう</button></div>';
     if (s.done) return '<div class="meta" style="color:#027A48">📝 注意事項のサイン：<b>済</b>（' + esc(s.done.at) + '　' + esc(s.done.signer) + ' 様・Dropbox に保存）' +
       ' <button type="button" class="mini" data-bizsign="1">もう一度もらう</button></div>';
     return '<div class="warnbox" style="margin:6px 0">📝 <b>作業の前に、業者様に注意事項のサインをもらってください</b><div class="meta">カーナビのパスコード・電子機器の初期化や破損について。サインは PDF にして Dropbox のこの修理のフォルダに入ります</div>' +
