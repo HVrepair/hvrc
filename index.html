@@ -474,7 +474,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-03d';
+  var SCREEN_VERSION = '2026-12-05c';
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
   var IN_GAS = !!(window.google && google.script && google.script.run);
@@ -8050,9 +8050,16 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
       if (filled.length) nPrice();
     }
     var isRe = nf.kind === '再修理';
+    // 前回の支払方法（12/05c〜）：いちばん新しい、キャンセル・再修理でない受注の支払方法を出して、選んだ状態にする（人が選んでいれば変えない）
+    var lp = nLastPay(r.orders);
+    if (lp && !isRe && (!nf.payment || nf.payAuto) && nForm.payments.indexOf(lp.pay) >= 0) {
+      if (nf.payment !== lp.pay) filled.push('支払方法');
+      nf.payment = lp.pay; nf.payAuto = true; nSetSeg('payment', lp.pay);
+    }
     var dups = r.orders.filter(function (o) { return o.dup && !!o.isRe === isRe; });
     var html = '<div class="panel">';
     if (dups.length) html += '<div class="warnbox">★同じ電話番号の受注がすでにあります。二重登録に注意してください</div>';
+    if (lp && !isRe) html += '<div class="meta" style="margin-bottom:6px">前回の支払方法：<b>' + esc(lp.pay) + '</b>（' + esc([lp.no, lp.date].filter(Boolean).join('・')) + '）' + (nf.payment === lp.pay ? '　→ 選んでおきました' : '') + '</div>';
     html += '<div class="meta" style="margin-bottom:4px">この電話番号の受注</div>' + r.orders.map(function (o) {
       return '<div class="lk' + (o.dup && !!o.isRe === isRe ? ' dup' : '') + '"><b>' + esc(o.no || '番号なし') + '</b>' + (o.isRe ? '<span class="chip kind" style="margin-left:6px">再修理（元 ' + esc(o.parent) + '）</span>' : '') + '　' + esc(o.date) + '　' + esc([o.name, o.model, o.grade || o.content].filter(Boolean).join('・')) +
         (o.cancel ? '（キャンセル）' : '') + (o.warranty ? '<br><span class="meta">保証期限 ' + esc(o.warranty) + '</span>' : '') + '</div>';
@@ -8061,6 +8068,27 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     html += '</div>';
     $('nLook').innerHTML = html;
     nRenderParents();
+  }
+  // 支払方法の書き方をそろえる（受注シートには「クレジットカード」「掛振込」などもある）
+  function nPayNorm(v) {
+    var s = String(v || '').replace(/\s/g, '');
+    if (!s) return '';
+    if (/掛/.test(s)) return '掛け振込';
+    if (/振/.test(s)) return '振込';
+    if (/カード|クレジット|card/i.test(s)) return 'カード';
+    if (/現金/.test(s)) return '現金';
+    return '';
+  }
+  // 前回の支払方法：新しい順で、キャンセル・再修理でなく、支払方法が入っている最初の受注
+  function nLastPay(orders) {
+    var list = (orders || []).slice().sort(nByDate);
+    for (var i = 0; i < list.length; i++) {
+      var o = list[i];
+      if (o.cancel || o.isRe) continue;
+      var p = nPayNorm(o.payment);
+      if (p) return { pay: p, no: o.no, date: o.date };
+    }
+    return null;
   }
   function nCollect() {
     return {
@@ -8136,6 +8164,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
         nSetSeg('kind', v); nApplyKind(); if (nf.look) renderLook(nf.look); nFindRender(); nPrice(); return;
       }
       if (name === 'payment' || name === 'grade' || name === 'sex') v = (nf[name] === v ? '' : v); // もう一度押すと外れる
+      if (name === 'payment') nf.payAuto = false; // 12/05c〜：人が選んだら、前回の支払方法で上書きしない
       nf[name] = v;
       if (name === 'kubun') nf.kubunTouched = true;
       nSetSeg(name, v);
