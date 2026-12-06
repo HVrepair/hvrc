@@ -474,7 +474,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-06b';
+  var SCREEN_VERSION = '2026-12-06c';
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
   var IN_GAS = !!(window.google && google.script && google.script.run);
@@ -6799,17 +6799,30 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
   function buyLive(e) {
     var t = e.target;
     if (!buy || !t || !t.id && !(t.getAttribute && t.getAttribute('data-bline'))) return;
-    if (!/^(bPrice|bLooseQty|bNewUnits|bNewPer)$/.test(t.id) && !t.getAttribute('data-bline')) return;
+    if (!/^(bPrice|bUnitPrice|bLooseQty|bNewUnits|bNewPer)$/.test(t.id) && !t.getAttribute('data-bline')) return;
     buyRead();
     var el = $('bSum'); if (el && invData) el.innerHTML = esc(buySumText(invData));
   }
   document.addEventListener('input', buyLive);
   document.addEventListener('change', buyLive);
-  var buy = null, buyLast = null, buyCaseUnit = '', buyList = null, buyPending = null, buyPlan = false, arrId = '';
+  var buy = null, buyLast = null, buyCaseUnit = '', buyList = null, buyPending = null, buyPlan = false, arrId = '', buyLastNew = null;
   function buyReset() {
     var t = new Date();
     buy = { date: t.getFullYear() + '-' + ('0' + (t.getMonth() + 1)).slice(-2) + '-' + ('0' + t.getDate()).slice(-2),
-      supplier: '', prefix: '', tax: '', loose: false, looseQty: '', lines: [{ model: '', count: 1, type: '', cell: 'G2' }], newUnits: 1, newPer: 28, price: '', note: '', seller: '' };
+      supplier: '', prefix: '', tax: '', loose: false, looseQty: '', lines: [{ model: '', count: 1, type: '', cell: 'G2' }], newUnits: 1, newPer: 28, price: '', unitPrice: '', newAuto: null, note: '', seller: '' };
+  }
+  // 新品：前回の1台の値段（税別）と本数を最初から入れておく（12/06c〜）。まだ入れていないときだけ
+  function buyNewFill(sup) {
+    if (!buy || !sup || !sup.isNew || String(buy.unitPrice) !== '' || !buyLastNew || !buyLastNew[sup.name]) return false;
+    var x = buyLastNew[sup.name];
+    buy.unitPrice = String(x.unit); buy.newPer = x.per || 28; buy.tax = '税別'; buy.newAuto = x;
+    buyNewPrice();
+    return true;
+  }
+  // 新品の合計＝1台の値段×台数
+  function buyNewPrice() {
+    var u = String(buy.unitPrice).trim();
+    buy.price = u === '' ? '' : String(Math.round((Number(u) || 0) * (Number(buy.newUnits) || 0)));
   }
   function buySup(d) {
     var list = (d.buy && d.buy.suppliers) || [];
@@ -6859,7 +6872,8 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
         if (!sellerData && !sellerBusy) setTimeout(sellerLoad, 0);
       }
       if (sup && sup.isNew) {
-        h += '<div class="lbl2">新品ユニットの台数</div><input class="f" type="number" inputmode="numeric" id="bNewUnits" value="' + esc(buy.newUnits) + '">' +
+        h += '<div class="lbl2">新品ユニットの台数</div><div class="seg">' + [1, 2, 3, 4, 5, 6].map(function (n) { return '<button data-bnu="' + n + '"' + (Number(buy.newUnits) === n ? ' class="on"' : '') + '>' + n + '台</button>'; }).join('') + '</div>' +
+          '<input class="f" type="number" inputmode="numeric" id="bNewUnits" value="' + esc(buy.newUnits) + '" placeholder="7台以上はここに">' +
           '<div class="lbl2">1台の本数</div><input class="f" type="number" inputmode="numeric" id="bNewPer" value="' + esc(buy.newPer) + '">';
       } else if (sup) {
         h += '<div class="seg"><button data-bloose="0"' + (!buy.loose ? ' class="on"' : '') + '>ユニット（番号を付ける）</button><button data-bloose="1"' + (buy.loose ? ' class="on"' : '') + '>バラのモジュール</button></div>';
@@ -6882,11 +6896,19 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
       }
       if (sup) {
         var tax = buy.tax || sup.tax;
+        if (sup.isNew) {
+          var ln = buy.newAuto;
+          h += '<div class="lbl2">1台の値段</div><input class="f" type="number" inputmode="numeric" id="bUnitPrice" value="' + esc(buy.unitPrice) + '" placeholder="例：154380">' +
+            (ln ? '<div class="note">前回の値段を入れてあります（' + esc(ln.date ? ln.date + ' ' + ln.id : 'いつもの値段') + '・1台 ' + Number(ln.unit).toLocaleString() + '円 税別）。変わっていなければ、台数を選ぶだけでそのまま登録できます</div>' : '') +
+            '<div class="seg"><button data-btax="税込"' + (tax === '税込' ? ' class="on"' : '') + '>税込</button><button data-btax="税別"' + (tax === '税別' ? ' class="on"' : '') + '>税別</button></div>' +
+            '<div class="lbl2">メモ（なくても可）</div><input class="f" id="bNote" value="' + esc(buy.note) + '">';
+          h += '<div class="panel" id="bSum">' + esc(buySumText(d)) + '</div><button class="btn" data-bsave="1">' + (buyPlan ? '予備登録する（到着待ち）' : '登録する') + '</button>';
+        } else {
         h += '<div class="lbl2">金額（全部で）</div><input class="f" type="number" inputmode="numeric" id="bPrice" value="' + esc(buy.price) + '" placeholder="無料なら 0">' +
           '<div class="seg"><button data-btax="税込"' + (tax === '税込' ? ' class="on"' : '') + '>税込</button><button data-btax="税別"' + (tax === '税別' ? ' class="on"' : '') + '>税別</button></div>' +
           '<div class="lbl2">メモ（出品者・取引No.など。なくても可）</div><input class="f" id="bNote" value="' + esc(buy.note) + '">';
-        var t = buyTotals(d);
         h += '<div class="panel" id="bSum">' + esc(buySumText(d)) + '</div><button class="btn" data-bsave="1">' + (buyPlan ? '予備登録する（到着待ち）' : '登録する') + '</button>';
+        }
       }
     }
     h += '<div class="lbl2" style="margin-top:22px">到着待ち（予備登録）</div><div id="bPend">' + buyPendHtml() + '</div>';
@@ -6899,6 +6921,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     var t = buyTotals(d), sup = buySup(d);
     var price = Number(buy.price) || 0, tax = buy.tax || (sup && sup.tax);
     var rsU = buy.loose || (sup && sup.isNew) ? 0 : buy.lines.reduce(function (a, l) { return a + (l.resale && l.model ? Number(l.count) || 0 : 0); }, 0);
+    if (sup && sup.isNew && String(buy.unitPrice).trim() !== '') return t.units + '台・' + t.qty + '本　1台 ' + (Number(buy.unitPrice) || 0).toLocaleString() + '円 × ' + t.units + '台 ＝ ' + tax + ' ' + price.toLocaleString() + '円' + (tax === '税込' ? '（税別 ' + Math.round(price / 1.1).toLocaleString() + '円）' : '');
     return (t.units ? t.units + '台・' : '') + t.qty + '本' + (rsU ? '（うち再販用ユニット ' + rsU + '台）' : '') + (String(buy.price) !== '' ? '　税別 ' + Math.round(tax === '税込' ? price / 1.1 : price).toLocaleString() + '円' : '');
   }
   // ---- 出品者（同じ相手から前に買ったか） ----
@@ -6992,7 +7015,10 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     }).join('');
   }
   function buyLoadList() {
-    call('invBuyList').then(function (r) { buyList = r.list; buyPending = r.pending || []; var el = $('bList'); if (el) el.innerHTML = buyListHtml(); var ep = $('bPend'); if (ep) ep.innerHTML = buyPendHtml(); }).catch(function () { buyList = []; buyPending = []; });
+    call('invBuyList').then(function (r) {
+      buyList = r.list; buyPending = r.pending || []; if (r.lastNew) buyLastNew = r.lastNew;
+      if (r.lastNew && buy && invData && location.hash === '#/inv/in' && buyNewFill(buySup(invData))) { renderInbound(); return; }
+      var el = $('bList'); if (el) el.innerHTML = buyListHtml(); var ep = $('bPend'); if (ep) ep.innerHTML = buyPendHtml(); }).catch(function () { buyList = []; buyPending = []; });
   }
   function buyRead() {
     var g = function (id) { var el = $(id); return el ? el.value : null; };
@@ -7003,6 +7029,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     if (g('bLooseQty') !== null) buy.looseQty = g('bLooseQty');
     if (g('bNewUnits') !== null) buy.newUnits = g('bNewUnits');
     if (g('bNewPer') !== null) buy.newPer = g('bNewPer');
+    if (g('bUnitPrice') !== null) { buy.unitPrice = g('bUnitPrice'); buyNewPrice(); }
     document.querySelectorAll('[data-bline]').forEach(function (el) {
       var l = buy.lines[Number(el.getAttribute('data-bline'))], k = el.getAttribute('data-bk');
       if (k === 'ut') { var sp = utypeSplit(el.value); l.type = sp.type; l.cell = sp.cell; } else if (k === 'resale') l.resale = el.checked; else l[k] = el.value;
@@ -7012,7 +7039,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     buyRead();
     var d = invData, sup = buySup(d), t = buyTotals(d);
     if (!sup) { toast('購入先を選んでください'); return; }
-    if (String(buy.price).trim() === '') { toast('金額を入れてください（無料なら 0）'); return; }
+    if (String(buy.price).trim() === '') { toast(sup.isNew ? '1台の値段を入れてください' : '金額を入れてください（無料なら 0）'); return; }
     if (!t.qty) { toast(sup.isNew ? '台数を入れてください' : buy.loose ? '本数を入れてください' : '車種と台数を入れてください'); return; }
     var p = { date: buy.date, supplier: sup.name, prefix: buy.prefix || sup.prefix || '', tax: buy.tax || sup.tax, price: buy.price, note: buy.note, seller: sup.isNew ? '' : (buy.seller || '').trim(),
       loose: !!buy.loose, looseQty: buy.looseQty, lines: buy.lines, newUnits: buy.newUnits, newPer: buy.newPer, cell: buy.cell || 'G2', plan: buyPlan };
@@ -7025,6 +7052,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
           p.dupOk = true; return call('invBuy', p).then(go);
         }); }
         sellerData = null;
+        if (r && r.lastNew) buyLastNew = r.lastNew;
         if (p.plan) { buyList = r.list; buyPending = r.pending || []; buyReset(); buyPlan = false; toast(r.note); renderInbound(); return; }
         buyLast = r; buyCaseUnit = ''; buyList = null; buyPending = null; buyReset();
         return invLoad(true).then(renderInbound);
@@ -7228,7 +7256,11 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     if ((t = e.target.closest('[data-intype]'))) { var sp = utypeSplit(t.getAttribute('data-intype')); inType = sp.type; inCell = sp.cell; renderInbound(); return; }
     if ((t = e.target.closest('[data-bcell]'))) { buyRead(); buy.cell = t.getAttribute('data-bcell'); renderInbound(); return; }
     // 仕入れ
-    if ((t = e.target.closest('[data-bsup]'))) { buyRead(); if (buy.supplier !== t.getAttribute('data-bsup')) buy.seller = ''; buy.supplier = t.getAttribute('data-bsup'); buy.prefix = ''; buy.tax = ''; renderInbound(); return; }
+    if ((t = e.target.closest('[data-bsup]'))) { buyRead(); if (buy.supplier !== t.getAttribute('data-bsup')) buy.seller = ''; var wasNew = !!(invData && (buySup(invData) || {}).isNew); buy.supplier = t.getAttribute('data-bsup'); buy.prefix = ''; buy.tax = '';
+      var isNew = !!(invData && (buySup(invData) || {}).isNew);
+      if (wasNew || isNew) { buy.unitPrice = ''; buy.newAuto = null; buy.price = ''; } // 新品の値段は、新品の購入先を選び直したときだけ入れ直す
+      if (invData) buyNewFill(buySup(invData)); renderInbound(); return; }
+    if ((t = e.target.closest('[data-bnu]'))) { buyRead(); buy.newUnits = Number(t.getAttribute('data-bnu')); buyNewPrice(); renderInbound(); return; }
     if ((t = e.target.closest('[data-bloose]'))) { buyRead(); buy.loose = t.getAttribute('data-bloose') === '1'; renderInbound(); return; }
     if ((t = e.target.closest('[data-bpre]'))) { buyRead(); buy.prefix = t.getAttribute('data-bpre'); renderInbound(); return; }
     if ((t = e.target.closest('[data-btax]'))) { buyRead(); buy.tax = t.getAttribute('data-btax'); renderInbound(); return; }
