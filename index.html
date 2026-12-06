@@ -474,7 +474,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-06c';
+  var SCREEN_VERSION = '2026-12-06d';
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
   var IN_GAS = !!(window.google && google.script && google.script.run);
@@ -2699,22 +2699,30 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
   }
   function renderSup() {
       var d = supData;
-      var col = { 'おすすめ': '#2E7D4F', 'ふつう': '#55606E', '割高': '#B26A00', 'やめたほうがよい': '#B42318', 'まだ少ない': '#8A94A3', '参考': '#8A94A3' };
-      var html = '<div class="note">検査の結果を入れた購入ユニットを、仕入先ごとにまとめました。「使える」＝2年・1年・半年のどれかになった本数。1本あたり＝仕入金額（税別）÷ 使えた本数</div>';
-      html += d.list.length ? d.list.map(function (x) {
-        var bar = function (p, c) { return '<div style="flex:' + Math.max(p, 0) + ';background:' + c + ';height:10px"></div>'; };
-        return '<div class="card"><div class="row1"><span class="no">' + esc(x.name) + '</span><span class="chip" style="background:' + col[x.verdict] + ';color:#fff">' + esc(x.verdict) + '</span></div>' +
-          '<div class="meta">' + esc(x.why) + '</div>' +
-          '<div style="display:flex;border-radius:5px;overflow:hidden;margin:8px 0 4px;gap:2px">' + bar(x.p1, '#1B2A3A') + bar(x.pHalf, '#7B93B3') + bar(x.pJunk, '#E3A49C') + '</div>' +
-          '<div class="meta">1年以上 ' + x.p1 + '%・半年 ' + x.pHalf + '%・ジャンク ' + x.pJunk + '%　（' + x.units + '台・' + x.total + '本）</div>' +
-          '<div class="meta">' + (x.perUnit ? '1台 平均 税別 ' + x.perUnit.toLocaleString() + '円' : '金額なし') + (x.perUse ? '・使える1本あたり <b>税別 ' + x.perUse.toLocaleString() + '円</b>' : '') + (x.models.length ? '　多い車種：' + esc(x.models.join('・')) : '') + '</div></div>';
-      }).join('') + '<div class="ckey"><span><i style="background:#1B2A3A"></i>1年以上に使える</span><span><i style="background:#7B93B3"></i>半年用</span><span><i style="background:#E3A49C"></i>ジャンク</span></div>' +
-        '<div class="note">判断のしかた：3台以上検査した仕入先だけ。ジャンクが半分以上＝やめたほうがよい／1年以上が半分以上で1本あたりがふつう以下＝おすすめ／1本あたりがふつうの1.5倍以上＝割高' + (d.median ? '（ふつう＝' + d.median.toLocaleString() + '円）' : '') + '</div>'
-        : '<div class="empty">まだ検査の結果がありません。検査を入れると、ここに出ます</div>';
-      // 出品者ごと
+      var html = '';
+      if (!d.parties) { // サーバーが前の版（仕入先の大きいくくり）のとき
+        html += '<div class="note">サーバーが前の版です（Apps Script の「仕入れ」を貼り替えると、相手ごとのくらべる表になります）</div>';
+      }
+      var yen = function (v) { return v ? Number(v).toLocaleString() + '円' : '―'; };
+      var row = function (x, dim) {
+        var c = SUP_COL[x.verdict] || '#8A94A3';
+        return '<tr' + (dim ? ' style="color:#8A94A3"' : '') + '><td><b>' + esc(x.name) + '</b><br><span class="chip" style="background:' + c + ';color:#fff;font-size:11px;padding:1px 6px">' + esc(x.verdict) + '</span>' +
+          (x.models && x.models.length ? '<div class="meta" style="font-size:11px">' + esc(x.models.join('・')) + '</div>' : '') + '</td>' +
+          '<td class="n">' + x.units + (x.bought && x.bought !== x.units ? '<span class="meta" style="font-size:11px">/' + x.bought + '</span>' : '') + '台</td>' +
+          '<td class="n"><b>' + x.p1 + '%</b><div class="meta" style="font-size:11px">半年 ' + x.pHalf + '%</div></td>' +
+          '<td class="n"' + (x.pJunk >= 50 && !dim ? ' style="color:#B42318;font-weight:700"' : '') + '>' + x.pJunk + '%</td>' +
+          '<td class="n"><b>' + yen(x.perUse) + '</b><div class="meta" style="font-size:11px">1台 ' + yen(x.perUnit) + '</div></td></tr>';
+      };
+      var head = '<table class="t"><tr><th>相手</th><th style="text-align:right">検査<br><span style="font-weight:400">/買った</span></th><th style="text-align:right">1年<br>以上</th><th style="text-align:right">ジャン<br>ク</th><th style="text-align:right">使える<br>1本あたり</th></tr>';
+      var main = d.list.filter(function (x) { return x.units >= 3 && x.verdict !== '参考'; });
+      var few = d.list.filter(function (x) { return x.units < 3 && x.verdict !== '参考'; });
+      html += '<div class="note">買った相手ごとに、検査の結果をくらべます（シマ商会・テラダパーツ・アプレシア・ヤフオクの出品者など）。「ヤフオク」「金属回収業者」などの大きいくくりは出しません。使える1本あたり＝仕入金額（税別）÷ 使えた本数（2年・1年・半年）。安いほどよい</div>';
+      html += main.length ? head + main.map(function (x) { return row(x, false); }).join('') + '</table>' +
+        '<div class="note">判定：ジャンクが半分以上＝やめたほうがよい／1年以上が半分以上で1本あたりがふつう以下＝おすすめ／1本あたりがふつうの1.5倍以上＝割高' + (d.median ? '（ふつう＝' + Number(d.median).toLocaleString() + '円）' : '') + '</div>'
+        : '<div class="empty">3台以上検査した相手は、まだありません</div>';
+      if (few.length) html += '<details style="margin:10px 0"><summary class="meta" style="cursor:pointer">検査がまだ3台に足りない相手（' + few.length + '）</summary>' + head + few.map(function (x) { return row(x, true); }).join('') + '</table></details>';
+      if (d.unknown) html += '<div class="note">相手の名前が入っていない購入ユニットが ' + d.unknown + '台あります（ヤフオクで出品者が空・金属回収業者など）。この表には入りません' + ((d.fix || []).length ? '。下の「出品者がまだ入っていない仕入れ」で入れると、表に入ります' : '') + '</div>';
       var sl = d.sellers || [];
-      html += '<div class="h2">出品者ごと（ヤフオクなど）</div><div class="note">仕入れのときに「出品者」を入れた分。検査の結果は、その出品者から買ったユニットだけで数えます（3台以上で判定）</div>';
-      html += sl.length ? sl.map(function (x) { return sellerCard(x, false); }).join('') : '<div class="empty">まだ出品者を入れた仕入れがありません</div>';
       // 出品者がまだ入っていない仕入れ
       var fx = d.fix || [];
       if (fx.length) {
