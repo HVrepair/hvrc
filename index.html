@@ -474,7 +474,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-05c';
+  var SCREEN_VERSION = '2026-12-06b';
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
   var IN_GAS = !!(window.google && google.script && google.script.run);
@@ -3110,7 +3110,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
       var badge = isPhotoItem(it) && !it.result ? '<span class="badge auto">📷 押すと写真をDropboxに入れられます</span>' : isPlateItem(it) && !it.result ? '<span class="badge auto">🚗 押すとナンバーを入れられます</span>' : it.type === '自動' ? (it.id === 'C42' && d.koguchi ? (it.result ? '' : '<span class="badge auto">現金を選ぶと自動で記入</span>') : it.id === 'C45' ? (it.result ? '' : '<span class="badge auto">在庫の「戻りが届いた」で自動</span>') : '<span class="badge auto">自動化予定</span>') : (it.type === 'スキャン' && !it.result ? '<span class="badge scan">' + (it.id === 'C12' ? 'ケースを読む' : it.id === 'C49' ? '新品を用意' : 'モジュールを読む') + '</span>' : '');
       var val = it.value;
       if (it.id === 'C49' && val) { var pm = /棚から(\d+)本・ユニット(\d+)台・余り(\d+)本/.exec(val); if (pm) val = newPlanWords({ fromShelf: +pm[1], units: +pm[2], toShelf: +pm[3] }, '').replace(/<\/?b>/g, '').replace('開けて 本使い、', '開けて使い、'); }
-      var by = it.result ? (it.result === '該当なし' ? '該当なし　' : '') + (val ? val + (it.id === 'C07' ? '枚　' : '　') : '') + it.by + '　' + it.at : '';
+      var by = it.result ? (it.result === '該当なし' ? '該当なし　' : '') + (val ? val + (it.id === 'C07' ? '枚　' : '　') : '') + (it.note ? it.note + '　' : '') + it.by + '　' + it.at : ''; // note（12/06b〜）：ケースで交換済み
       if (it.pending) by += '　送信中…';
       html += '<div class="item' + cls + (it.pending ? ' pending' : '') + '" id="it-' + it.id + '">' +
         '<button class="main" data-item="' + it.id + '"><span class="box">' + mark + '</span><span><div class="lbl">' + esc(isPlateItem(it) && current.single ? '車のナンバー（単体販売）' : LANG === 'en' && it.labelEn ? it.labelEn : it.label) + badge + '</div>' +
@@ -3504,7 +3504,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
       if (i.pending) return; // まだ送信中の項目は、押した状態のまま
       var s = d.states[i.id];
       i.visible = !!d.vis[i.id];
-      if (s) { i.result = s.r; i.value = s.v || ''; i.by = s.by; i.at = s.at; } else { i.result = ''; i.value = ''; i.by = ''; i.at = ''; }
+      if (s) { i.result = s.r; i.value = s.v || ''; i.by = s.by; i.at = s.at; i.note = s.note || ''; } else { i.result = ''; i.value = ''; i.by = ''; i.at = ''; i.note = ''; }
     });
     if (anyPending()) localCalc(); else { current.pct = d.pct; current.state = d.state; }
   }
@@ -6242,6 +6242,16 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
       }).catch(function (e) { loading(false); toast(e.message); resolve(null); });
     });
   }
+  document.addEventListener('click', function (e) { // ケースのバスバー交換を、ユニットの画面から記録する（12/06b〜）
+    var t = e.target.closest && e.target.closest('[data-casebus]');
+    if (!t) return;
+    e.preventDefault();
+    var sn = t.getAttribute('data-casebus'), un = t.getAttribute('data-cbunit'), n = $('cbN') ? $('cbN').value : '';
+    if (String(n).trim() === '') { toast('交換した枚数を入れてください（記録を消すときは 0）'); return; }
+    loading(true);
+    call('invCaseBus', { caseSerial: sn, n: n, from: 'ユニット ' + un + ' の画面から' }).then(function (b) { okToast(b.note || '変わっていません'); openCntUnit(un); })
+      .catch(function (er) { toast(er.message); }).then(function () { loading(false); });
+  });
   document.addEventListener('click', function (e) {
     var t = e.target.closest && e.target.closest('[data-align]');
     if (!t) return;
@@ -6287,6 +6297,13 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
         '<div class="note">検査のあとで種類・ランクのちがいがわかったら「直す」で正しい棚に付け替えられます（ユニット・数値はそのまま）</div>' : '<div class="empty">ありません</div>');
       if (u.left.filter(function (x) { return x.shelf; }).length >= 2) html += '<button class="btn sub" data-align="' + esc(u.unitNo) + '">⚖ 分かれた分をそろえる（19本＋1本 など）</button>';
       html += '<details style="margin-top:14px"><summary class="meta">ケースのラベルが読めない・はがれているとき：QRシールを' + (u.uqr ? '付け直す' : '付ける') + '</summary>' + scanBox('lotuqr', 'ユニットのQRシール') + '</details>';
+      // ケースのバスバー交換（12/06b〜）：入庫のときに入れ忘れたら、ここで
+      if (u.caseSerial) {
+        var cb = u.caseBus;
+        html += '<div class="lbl2" style="margin-top:14px">ケース ' + esc(u.caseSerial) + ' のバスバー交換</div>' +
+          (cb ? '<div class="meta">' + cb.n + '枚（' + esc([cb.at, cb.by].filter(Boolean).join(' ')) + '）' + (cb.used ? '・修理 ' + esc(cb.used) + ' で使いました' : '・まだ修理で使っていません') + '</div>' : '<div class="meta">記録なし</div>') +
+          (cb && cb.used ? '' : '<div class="nrow"><input class="f" id="cbN" type="number" inputmode="numeric" min="0" max="80" placeholder="交換した枚数（0 で記録を消す）" value="' + (cb ? cb.n : '') + '"><button type="button" class="mini" data-casebus="' + esc(u.caseSerial) + '" data-cbunit="' + esc(u.unitNo) + '">記録する</button></div>');
+      }
       var unmeas = u.left.some(function (x) { return /^未計測/.test(x.where); });
       if (u.state === '再販用ユニット') html += '<button class="btn sub" data-lresale="undo" style="margin-top:12px">再販用ユニットをやめて、計測待ちに戻す</button>';
       else if (unmeas && ['計測待ち', '分解中', '分解済み'].indexOf(u.state) >= 0) html += '<button class="btn sub" data-lresale="do" style="margin-top:12px">📦 検査しないで再販用ユニットにする</button>';
@@ -6721,10 +6738,18 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
       if (!buyCaseUnit || !buyLast) return;
       return uqrSave(buyCaseUnit, v).then(function (r) { if (!r) return; (buyLast.units || []).forEach(function (u) { if (u.unitNo === r.unitNo) u.uqr = r.qr; }); renderInbound(); });
     };
+    // ケースを登録したあとで、バスバーを交換した枚数があれば記録する（12/06b〜）
+    function caseBusAfter(r, bus) {
+      if (!r || !r.caseSerial || !(Number(bus) > 0)) return r;
+      return call('invCaseBus', { caseSerial: r.caseSerial, n: bus, unitNo: r.unitNo }).then(function (b) { okToast(b.note); r.bus = b.n; return r; })
+        .catch(function (e) { toast('バスバー交換は記録できませんでした：' + e.message); return r; });
+    }
     scanHandlers.bkcase = function (v) { // まとめて入庫のあとで、ケースを1台ずつ（11/29a〜）
       if (!inBkCase || !inBulkLast) return;
+      var bus = $('bkBus') ? $('bkBus').value : '';
       return call('invBuyCase', { unitNo: inBkCase, caseSerial: v }).then(function (r) {
-        inBulkLast.units.forEach(function (u) { if (u.unitNo === r.unitNo) u.caseSerial = r.caseSerial; });
+        return caseBusAfter(r, bus); }).then(function (r) {
+        inBulkLast.units.forEach(function (u) { if (u.unitNo === r.unitNo) { u.caseSerial = r.caseSerial; if (r.bus) u.bus = r.bus; } });
         var next = inBulkLast.units.filter(function (u) { return !u.caseSerial; })[0];
         inBkCase = next ? next.unitNo : '';
         renderInbound();
@@ -6733,8 +6758,10 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     };
     scanHandlers.buycase = function (v) {
       if (!buyCaseUnit) return;
+      var bus = $('buyBus') ? $('buyBus').value : '';
       return call('invBuyCase', { unitNo: buyCaseUnit, caseSerial: v }).then(function (r) {
-        (buyLast.units || []).forEach(function (u) { if (u.unitNo === r.unitNo) u.caseSerial = r.caseSerial; });
+        return caseBusAfter(r, bus); }).then(function (r) {
+        (buyLast.units || []).forEach(function (u) { if (u.unitNo === r.unitNo) { u.caseSerial = r.caseSerial; if (r.bus) u.bus = r.bus; } });
         var next = (buyLast.units || []).filter(function (u) { return !u.caseSerial; })[0];
         buyCaseUnit = next ? next.unitNo : '';
         renderInbound();
@@ -6759,7 +6786,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
       if (inUnit) html += '<div class="lbl2">② 種類（G2-1〜G3。わからなければ G2・G3 だけ）</div><div class="seg wrap">' + UTYPES.map(function (x) { return '<button data-intype="' + x[0] + '"' + (utypeVal(inType, inCell) === x[0] ? ' class="on"' : '') + '>' + x[1] + '</button>'; }).join('') + '</div>' +
         '<div class="lbl2">③ 検査する？</div><div class="seg"><button data-inresale="0"' + (!inResale ? ' class="on"' : '') + '>ふつうに入れる（検査する）</button><button data-inresale="1"' + (inResale ? ' class="on"' : '') + '>再販用ユニットにする</button></div>' +
         (inResale ? '<div class="note">検査しないで、そのまま「再販用ユニット」に入れます（ヤフオクなどでユニットのまま売る分）</div>' : '') +
-        '<div class="lbl2">④ ユニットケースのラベル（バーコードかQR）を読む</div>' + scanBox('incase', 'ケースの製造番号') +
+        '<div class="lbl2">④ ユニットケースのラベル（バーコードかQR）を読む</div>' + '<label class="f" for="inBus">バスバーを交換した枚数（このケースで交換したときだけ）</label><input class="f" id="inBus" type="number" inputmode="numeric" min="0" max="80" placeholder="例：26（交換していなければ空のまま）">' + scanBox('incase', 'ケースの製造番号') +
         '<div class="note">放電テスト・インピーダンス検査で、このラベルを読めばユニットの番号と種類が自動で入ります（バーコードでもQRでも、どちらでもよい）</div>' +
         '<button class="btn sub" data-innocase="1">ケースの番号なしで入庫する</button>';
     } else {
@@ -6813,7 +6840,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
         h += '<div class="lbl2">ケースのバーコード（あとでも可）：番号を選んで読む</div>' + buyLast.units.map(function (u) {
           return '<div class="card tap' + (buyCaseUnit === u.unitNo ? ' sel' : '') + '" data-buycase="' + esc(u.unitNo) + '"><div class="row1"><span class="no">' + esc(u.unitNo) + '</span><span class="date">' + esc((u.caseSerial ? 'ケース ' + u.caseSerial : '') + (u.uqr ? '・QR ✓' : '')) + '</span></div><div class="meta">' + esc(u.model) + (u.resale ? '　→ 再販用ユニット' : '') + '</div></div>';
         }).join('');
-        if (buyCaseUnit) h += scanBox('buycase', buyCaseUnit + ' のケースの製造番号');
+        if (buyCaseUnit) h += '<label class="f" for="buyBus">バスバーを交換した枚数（このケースで交換したときだけ）</label><input class="f" id="buyBus" type="number" inputmode="numeric" min="0" max="80" placeholder="例：26（交換していなければ空のまま）">' + scanBox('buycase', buyCaseUnit + ' のケースの製造番号');
       }
       h += '<button class="btn sub" data-buynew="1">続けて別の仕入れを登録する</button>';
     } else {
@@ -7014,7 +7041,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
         h += '<div class="lbl2">ケースのバーコード（あとでも可）：番号を選んで読む</div>' + inBulkLast.units.map(function (u) {
           return '<div class="card tap' + (inBkCase === u.unitNo ? ' sel' : '') + '" data-bkcase="' + esc(u.unitNo) + '"><div class="row1"><span class="no">' + esc(u.unitNo) + '</span><span class="date">' + esc((u.caseSerial ? 'ケース ' + u.caseSerial : u.cell) + (u.uqr ? '・QR ✓' : '')) + '</span></div><div class="meta">' + esc(u.model) + '　' + esc(u.order) + '</div></div>';
         }).join('');
-        if (inBkCase) h += scanBox('bkcase', inBkCase + ' のケースの製造番号');
+        if (inBkCase) h += '<label class="f" for="bkBus">バスバーを交換した枚数（このケースで交換したときだけ）</label><input class="f" id="bkBus" type="number" inputmode="numeric" min="0" max="80" placeholder="例：26（交換していなければ空のまま）">' + scanBox('bkcase', inBkCase + ' のケースの製造番号');
       }
       h += '<button class="btn sub" data-bkmore="1">' + (d.collect.length ? 'ほかの戻りも入庫する（あと ' + d.collect.length + '台）' : '閉じる') + '</button>';
       return h;
@@ -7060,7 +7087,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     }).catch(function (e) { toast(e.message); }).then(function () { loading(false); });
   }
   function doInbound(serial) {
-    var p = { kind: inMode, caseSerial: serial || '', cell: inCell, type: inType, resale: inMode === '戻り' && inResale, unitQr: inMode === '戻り' ? inUQr : '' };
+    var p = { kind: inMode, caseSerial: serial || '', cell: inCell, type: inType, resale: inMode === '戻り' && inResale, unitQr: inMode === '戻り' ? inUQr : '', busbar: $('inBus') ? $('inBus').value : '' }; // busbar（12/06b〜）：ケースのバスバー交換
     if (inMode === '戻り') { if (!inUnit) { toast('先に届いたユニットを選んでください'); return; } p.unitNo = inUnit; }
     else {
       p.model = $('inModel').value; p.supplier = $('inSup').value; p.price = $('inPrice').value; p.oldNo = $('inOld').value;
