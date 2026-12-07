@@ -474,7 +474,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-07c';
+  var SCREEN_VERSION = '2026-12-07f';
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
   var IN_GAS = !!(window.google && google.script && google.script.run);
@@ -6987,7 +6987,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
   function buyReset() {
     var t = new Date();
     buy = { date: t.getFullYear() + '-' + ('0' + (t.getMonth() + 1)).slice(-2) + '-' + ('0' + t.getDate()).slice(-2),
-      supplier: '', prefix: '', tax: '', loose: false, looseQty: '', lines: [{ model: '', count: 1, type: '', cell: 'G2' }], newUnits: 1, newPer: 28, price: '', unitPrice: '', newAuto: null, note: '', seller: '' };
+      supplier: '', prefix: '', tax: '', loose: false, looseQty: '', lines: [{ model: '', count: 1, type: '', cell: 'G2' }], newUnits: 1, newPer: 28, price: '', unitPrice: '', newAuto: null, note: '', seller: '', slip: null, idDoc: null, party: null, partyQ: '' };
   }
   // 新品：前回の1台の値段（税別）と本数を最初から入れておく（12/06c〜）。まだ入れていないときだけ
   function buyNewFill(sup) {
@@ -7038,6 +7038,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
       h += '<div class="seg"><button data-bplan="0"' + (!buyPlan ? ' class="on"' : '') + '>届いた（本登録）</button><button data-bplan="1"' + (buyPlan ? ' class="on"' : '') + '>まだ届いていない（予備登録）</button></div>';
       if (buyPlan) h += '<div class="note">買ったけれどまだ届いていない分を入れておきます。番号はまだ付きません。届いたら下の「到着待ち」から「届いた」を押すと本登録になります</div>';
       h += '<div class="lbl2">' + (buyPlan ? '届く予定の日（わからなければ空）' : '届いた日') + '</div><input class="f" type="date" id="bDate" value="' + esc(buyPlan && buy.date === buyToday() ? '' : buy.date) + '">';
+      h += slipHtml(d); // 買取明細書・本人確認書類・買取の相手（12/07f〜）
       h += '<div class="lbl2">購入先</div><div class="seg">' + d.buy.suppliers.map(function (s) {
         return '<button data-bsup="' + esc(s.name) + '"' + (buy.supplier === s.name ? ' class="on"' : '') + '>' + esc(s.name) + '</button>';
       }).join('') + '</div>';
@@ -7204,6 +7205,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     if (g('bPrice') !== null) buy.price = g('bPrice');
     if (g('bNote') !== null) buy.note = g('bNote');
     if (g('bSeller') !== null) buy.seller = g('bSeller');
+    if (g('slipQ') !== null) buy.partyQ = g('slipQ');
     if (g('bLooseQty') !== null) buy.looseQty = g('bLooseQty');
     if (g('bNewUnits') !== null) buy.newUnits = g('bNewUnits');
     if (g('bNewPer') !== null) buy.newPer = g('bNewPer');
@@ -7213,6 +7215,142 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
       if (k === 'ut') { var sp = utypeSplit(el.value); l.type = sp.type; l.cell = sp.cell; } else if (k === 'resale') l.resale = el.checked; else l[k] = el.value;
     });
   }
+  // ============================================================
+  // 買取明細書・本人確認書類・買取の相手（12/07f〜）
+  // ============================================================
+  var partyRecent = null, partyBusy = false, partyT = null;
+  function slipBtn(kind, label, main) {
+    return '<label class="btn' + (main ? '' : ' sub') + '" style="display:block;text-align:center;cursor:pointer;margin:6px 0">' + label + '<input type="file" accept="image/*,application/pdf" data-slipshot="' + kind + '" style="display:none"></label>';
+  }
+  function partyCard(x, pick) {
+    return '<div class="card' + (pick ? ' tap" data-partypick="' + esc(x.id) + '"' : '"') + ' style="margin:6px 0"><div class="row1"><span class="no">' + esc(x.name) + '</span><span class="date">' + esc(x.kind || '') + '</span></div>' +
+      '<div class="meta">' + esc([x.telTail ? '電話 …' + x.telTail : '', x.count ? x.count + '回' : '', x.last ? '最後 ' + x.last : '', x.supplier].filter(Boolean).join('・')) +
+      (x.kind === '個人' ? (x.hasId ? '・本人確認 ' + esc(x.idDate) : '・<span style="color:#B42318">本人確認書類なし</span>') : '') + '</div></div>';
+  }
+  function partyListHtml(list) {
+    if (!list) return '<div class="meta">読み込み中…</div>';
+    if (!list.length) return '<div class="meta">' + (buy.partyQ ? '見つかりません（はじめての相手なら、そのまま進めてください。登録すると名簿に入ります）' : 'まだ名簿に相手がいません（買取明細書を入れて登録すると、次から出ます）') + '</div>';
+    return list.map(function (x) { return partyCard(x, true); }).join('');
+  }
+  function partyLoad(q) {
+    partyBusy = true;
+    call('slipParties', { q: q || '' }).then(function (r) {
+      if (!q) partyRecent = r.list || [];
+      partyLastList = r.list || [];
+      var box = $('slipList'); if (box) box.innerHTML = partyListHtml(r.list || []);
+    }).catch(function (e) { var box = $('slipList'); if (box) box.innerHTML = '<div class="meta">' + esc(e.message) + '</div>'; if (!q) partyRecent = []; }).then(function () { partyBusy = false; });
+  }
+  function slipHtml(d) {
+    var sup = buySup(d);
+    if (sup && sup.isNew) return '';
+    var h = '<div class="lbl2">買取明細書（紙）</div>', I = buy.slip ? (buy.slip.info || {}) : null;
+    if (buy.slip) {
+      h += '<div class="panel">✓ 保存しました　<a href="#" data-slipopen="' + esc(buy.slip.path) + '">開く</a>' +
+        (I.ok === false ? '<br>' + esc(I.note || '読み取れませんでした。手で入れてください') :
+          '<br>読み取り：' + esc([I.name, I.kind, I.total ? '合計 ' + Number(I.total).toLocaleString() + '円（税込）' : '', I.date ? I.date.replace(/-/g, '/') : '', (I.items || []).map(function (x) { return (x.model || x.text) + (x.qty ? '×' + x.qty : ''); }).join('・')].filter(Boolean).join('　')) +
+          (I.confidence === '低' ? '<br><b style="color:#B42318">読みにくい所があります。下の欄を確かめてください</b>' : '') + (I.note ? '<br><span class="meta">' + esc(I.note) + '</span>' : '')) + '</div>' +
+        slipBtn('slip', '撮り直す', false);
+    } else h += slipBtn('slip', '📷 買取明細書をスキャン', true) + '<div class="note">撮ると、相手・金額・日付・車種を読み取って下の欄に入れます（登録の前に見て直せます）。iPhone・iPad の「書類をスキャン」で作った PDF も選べます</div>';
+    h += '<div class="lbl2">買取の相手</div>';
+    if (buy.party) h += partyCard(buy.party, false) + '<button type="button" class="btn sub" data-partyclear="1" style="margin:0 0 6px">別の相手にする</button>';
+    else {
+      h += '<input class="f" id="slipQ" autocomplete="off" placeholder="前に買い取った相手：名前か電話番号の一部" value="' + esc(buy.partyQ || '') + '"><div id="slipList">' + partyListHtml(buy.partyQ ? null : partyRecent) + '</div>';
+      if ((!partyRecent && !partyBusy) || buy.partyQ) setTimeout(function () { partyLoad(buy.partyQ || ''); }, 0);
+    }
+    var kind = (buy.party && buy.party.kind) || (I && I.ok !== false && I.kind) || '';
+    if (kind === '個人' || buy.idDoc) {
+      h += '<div class="lbl2">本人確認書類（運転免許証などのコピー）</div>';
+      if (buy.idDoc) h += '<div class="panel">✓ 保存しました　<a href="#" data-slipopen="' + esc(buy.idDoc.path) + '">開く</a></div>' + slipBtn('id', '撮り直す', false);
+      else {
+        h += buy.party && buy.party.hasId ? '<div class="note">前の本人確認書類（' + esc(buy.party.idDate) + '）があります。今回も撮るときは下のボタン</div>' : '<div class="advice mid">個人の相手です。運転免許証などのコピーもスキャンしてください</div>';
+        h += slipBtn('id', '📷 本人確認書類をスキャン', !(buy.party && buy.party.hasId));
+      }
+    }
+    return h;
+  }
+  function slipShrink(file) {
+    if (/pdf/i.test(file.type || '') || /\.pdf$/i.test(file.name || '')) {
+      return new Promise(function (resolve, reject) {
+        if (file.size > 4500000) { reject(new Error('PDF が大きすぎます（4MB くらいまで）')); return; }
+        var fr = new FileReader();
+        fr.onload = function () { resolve(String(fr.result).replace(/^data:[^;]*;/, 'data:application/pdf;')); };
+        fr.onerror = function () { reject(new Error('PDF を読めませんでした')); };
+        fr.readAsDataURL(file);
+      });
+    }
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, 2200 / Math.max(w, h)); // 手書きなので、ナンバーより少し大きく
+        var c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+        resolve(c.toDataURL('image/jpeg', 0.85));
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('写真を読めませんでした')); };
+      img.src = url;
+    });
+  }
+  function slipApply(r) {
+    var I = r.info || {};
+    buy.slip = { path: r.path, info: I };
+    if (I.ok !== false) {
+      if (I.name) buy.seller = I.name;
+      if (I.total) { buy.price = String(I.total); buy.tax = '税込'; } // 買取明細書の金額は消費税込み
+      if (I.date && I.date <= buyToday() && !buyPlan) buy.date = I.date;
+      var models = ((invData && invData.models) || []).map(function (m) { return m.model; });
+      var withModel = (I.items || []).filter(function (x) { return x.model && models.indexOf(x.model) >= 0; });
+      if (withModel.length) buy.lines = withModel.map(function (x) { return { model: x.model, count: x.qty || 1, type: '', cell: 'G2' }; });
+      else {
+        var q = (I.items || []).reduce(function (a, x) { return a + (x.qty || 0); }, 0);
+        if (q && buy.lines.length === 1 && !buy.lines[0].model) buy.lines[0].count = q;
+      }
+    }
+    if (r.match) { buy.party = r.match; buy.seller = r.match.name || buy.seller; if (!buy.supplier && r.match.supplier) buy.supplier = r.match.supplier; }
+  }
+  document.addEventListener('change', function (e) {
+    var t = e.target;
+    if (!t || !t.hasAttribute || !t.hasAttribute('data-slipshot') || location.hash !== '#/inv/in') return;
+    var f = t.files && t.files[0], kind = t.getAttribute('data-slipshot'); t.value = '';
+    if (!f || !buy) return;
+    buyRead();
+    loading(true);
+    toast(kind === 'slip' ? '読み取り中…（10秒ほど）' : '保存中…');
+    slipShrink(f).then(function (img) { return call('slipRead', { kind: kind, image: img, name: buy.seller || (buy.party && buy.party.name) || '' }); }).then(function (r) {
+      if (kind === 'id') { buy.idDoc = { path: r.path }; toast('本人確認書類を保存しました'); }
+      else {
+        slipApply(r);
+        var I = r.info || {};
+        toast(I.ok === false ? (I.note || '保存しました（読み取りはできませんでした）') : '読み取りました。下の欄を確かめてください' + (r.match ? '（前に買い取った相手：' + r.match.name + '）' : ''));
+      }
+      renderInbound();
+    }).catch(function (er) { toast(er.message); }).then(function () { loading(false); });
+  });
+  document.addEventListener('input', function (e) {
+    if (location.hash !== '#/inv/in' || !e.target || e.target.id !== 'slipQ' || !buy) return;
+    buy.partyQ = e.target.value;
+    clearTimeout(partyT);
+    var box = $('slipList');
+    if (!buy.partyQ.trim()) { if (box) box.innerHTML = partyListHtml(partyRecent); return; }
+    partyT = setTimeout(function () { partyLoad(buy.partyQ.trim()); }, 350);
+  });
+  document.addEventListener('click', function (e) {
+    if (location.hash !== '#/inv/in' || !buy) return;
+    var t;
+    if ((t = e.target.closest('[data-partypick]'))) {
+      buyRead();
+      var id = t.getAttribute('data-partypick');
+      var found = (partyLastList || []).concat(partyRecent || []).filter(function (x) { return x.id === id; })[0];
+      if (found) { buy.party = found; buy.seller = found.name; if (!buy.supplier && found.supplier) buy.supplier = found.supplier; buy.partyQ = ''; renderInbound(); }
+      return;
+    }
+    if ((t = e.target.closest('[data-partyclear]'))) { buyRead(); buy.party = null; buy.partyQ = ''; renderInbound(); return; }
+    if ((t = e.target.closest('[data-slipopen]'))) {
+      e.preventDefault();
+      var w = window.open('', '_blank');
+      call('slipLink', { path: t.getAttribute('data-slipopen') }).then(function (r) { if (w) w.location = r.url; else location.href = r.url; }).catch(function (er) { if (w) w.close(); toast(er.message); });
+    }
+  });
+  var partyLastList = null;
   function buySave() {
     buyRead();
     var d = invData, sup = buySup(d), t = buyTotals(d);
@@ -7221,7 +7359,14 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     if (!t.qty) { toast(sup.isNew ? '台数を入れてください' : buy.loose ? '本数を入れてください' : '車種と台数を入れてください'); return; }
     var p = { date: buy.date, supplier: sup.name, prefix: buy.prefix || sup.prefix || '', tax: buy.tax || sup.tax, price: buy.price, note: buy.note, seller: sup.isNew ? '' : (buy.seller || '').trim(),
       loose: !!buy.loose, looseQty: buy.looseQty, lines: buy.lines, newUnits: buy.newUnits, newPer: buy.newPer, cell: buy.cell || 'G2', plan: buyPlan };
-    confirmSheet(sup.name + '　' + buySumText(d) + '\n' + (buyPlan ? '「到着待ち」で予備登録しますか？（番号はまだ付きません）' : 'この内容で登録しますか？'), buyPlan ? '予備登録する' : '登録する').then(function (ok) {
+    var slipWarn = '';
+    if (!sup.isNew) { // 買取明細書・本人確認書類・買取の相手（12/07f〜）
+      var sI = buy.slip && buy.slip.info && buy.slip.info.ok !== false ? buy.slip.info : null;
+      p.slipPath = buy.slip ? buy.slip.path : ''; p.idPath = buy.idDoc ? buy.idDoc.path : ''; p.partyId = buy.party ? buy.party.id : ''; p.slipInfo = sI;
+      p.partyKind = (buy.party && buy.party.kind) || (sI && sI.kind) || '';
+      if (p.partyKind === '個人' && !p.idPath && !(buy.party && buy.party.hasId)) slipWarn = '⚠ 個人の相手ですが、本人確認書類がまだありません\n';
+    }
+    confirmSheet(slipWarn + sup.name + '　' + buySumText(d) + '\n' + (buyPlan ? '「到着待ち」で予備登録しますか？（番号はまだ付きません）' : 'この内容で登録しますか？'), buyPlan ? '予備登録する' : '登録する').then(function (ok) {
       if (!ok) return;
       loading(true);
       var go = function (r) {
@@ -7434,7 +7579,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     if ((t = e.target.closest('[data-intype]'))) { var sp = utypeSplit(t.getAttribute('data-intype')); inType = sp.type; inCell = sp.cell; renderInbound(); return; }
     if ((t = e.target.closest('[data-bcell]'))) { buyRead(); buy.cell = t.getAttribute('data-bcell'); renderInbound(); return; }
     // 仕入れ
-    if ((t = e.target.closest('[data-bsup]'))) { buyRead(); if (buy.supplier !== t.getAttribute('data-bsup')) buy.seller = ''; var wasNew = !!(invData && (buySup(invData) || {}).isNew); buy.supplier = t.getAttribute('data-bsup'); buy.prefix = ''; buy.tax = '';
+    if ((t = e.target.closest('[data-bsup]'))) { buyRead(); var keepSl = !!(buy.slip || buy.party); if (buy.supplier !== t.getAttribute('data-bsup') && !keepSl) buy.seller = ''; var wasNew = !!(invData && (buySup(invData) || {}).isNew); buy.supplier = t.getAttribute('data-bsup'); buy.prefix = ''; if (!(buy.slip && buy.slip.info && buy.slip.info.total)) buy.tax = ''; // 買取明細書・相手から入れた名前と税込は残す（12/07f〜）
       var isNew = !!(invData && (buySup(invData) || {}).isNew);
       if (wasNew || isNew) { buy.unitPrice = ''; buy.newAuto = null; buy.price = ''; } // 新品の値段は、新品の購入先を選び直したときだけ入れ直す
       if (invData) buyNewFill(buySup(invData)); renderInbound(); return; }
