@@ -474,7 +474,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-07a';
+  var SCREEN_VERSION = '2026-12-07b';
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
   var IN_GAS = !!(window.google && google.script && google.script.run);
@@ -612,6 +612,91 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
   // 前に開いたときの画面のデータ（次に開いたとき、まずこれを出してから新しいのに入れ替える）
   function memGet(k) { try { var v = localStorage.getItem('hvrc_m_' + k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
   function memPut(k, v) { try { localStorage.setItem('hvrc_m_' + k, JSON.stringify(v)); } catch (e) { /* 入らなくても動く */ } }
+  // ============================================================
+  // 入れかけの内容を残す（12/07b〜）：電話などでアプリを離れて、iPhone・iPad が画面を読み直しても、
+  //   入れかけの欄（枚数・メモ・電話番号など）と、選んでいたもの（入庫のユニット・仕入れの中身・開いていたバスバー交換の欄・新規受注の選択）を戻す
+  //   残すのは この端末だけ・同じ人だけ・3時間まで。戻すのは、読み直したあとの最初の1回だけ（ふつうに画面を開き直したときは今までどおり空から）
+  //   ホーム画面のアイコンから開き直して一覧に戻ってしまったときも、30分以内なら入れかけの画面を開く
+  // ============================================================
+  var DRAFT = { KEY: 'hvrc_draft', MAX: 3 * 3600000, JUMP: 30 * 60000 }, draftBootD = null, draftOn = null, draftUntil = 0, draftQuiet = 0, draftT = null, draftT2 = null;
+  function draftScreen(h) { h = h || location.hash; return h === '#/inv/in' ? 'inb' : h === '#/new' ? 'new' : h.indexOf('#/order/') === 0 ? 'order' : ''; }
+  function draftGet() {
+    try { var d = JSON.parse(localStorage.getItem(DRAFT.KEY) || 'null'); return d && me && d.who === me.staffId && Date.now() - d.at < DRAFT.MAX ? d : null; } catch (e) { return null; }
+  }
+  function draftSnap() {
+    try {
+      if (!token || !me || !$('main') || Date.now() < draftQuiet) return; // 戻している最中は書かない
+      var scr = draftScreen(), f = {}, n = 0;
+      if (!(scr === 'new' && nResult)) Array.prototype.forEach.call($('main').querySelectorAll('input,select,textarea'), function (el) {
+        var k = el.id ? '#' + el.id : el.getAttribute('data-scan') ? 'scan:' + el.getAttribute('data-scan') : '';
+        if (!k || /^(file|password|hidden|button|submit)$/.test(el.type)) return;
+        var v = el.type === 'checkbox' || el.type === 'radio' ? (el.checked ? '1' : '') : String(el.value || '');
+        if (v && (el.tagName !== 'SELECT' || el.getAttribute('data-dt'))) { f[k] = v; n++; }
+      });
+      var st = null, real = n > 0;
+      if (scr === 'inb') {
+        st = { inMode: inMode, inUnit: inUnit, inLast: inLast, inCell: inCell, inType: inType, inResale: inResale, inUQr: inUQr, inBulk: inBulk, inChk: inChk, inBkCell: inBkCell, inBulkLast: inBulkLast, inBkCase: inBkCase,
+          buy: buy, buyLast: buyLast, buyCaseUnit: buyCaseUnit, buyPlan: buyPlan, arrId: arrId };
+        real = real || !!(inUnit || inBkCase || buyCaseUnit || Object.keys(inChk || {}).length || (buy && buy.supplier));
+      } else if (scr === 'order' && current && openInline) {
+        var it = current.items.filter(function (x) { return x.id === openInline; })[0];
+        if (it && !it.result && (it.type === '入力' || it.type === '選択' || isPlateItem(it))) { st = { key: current.key, openInline: openInline }; real = true; }
+      } else if (scr === 'new' && nf && !nResult) st = { nf: nf };
+      if (!real) { localStorage.removeItem(DRAFT.KEY); return; }
+      localStorage.setItem(DRAFT.KEY, JSON.stringify({ at: Date.now(), who: me.staffId, hash: location.hash, scr: scr, f: f, st: st }));
+    } catch (e) { /* 残せなくても動く */ }
+  }
+  /** 起動したとき：入れかけがあれば、その画面で戻す準備（一覧から始まってしまったときは、30分以内なら入れかけの画面へ） */
+  function draftBoot() {
+    var d = draftGet();
+    if (!d) return;
+    if (d.hash !== location.hash) {
+      var h = location.hash || '';
+      if (!((!h || h === '#/' || h === '#/list') && Date.now() - d.at < DRAFT.JUMP)) return;
+      try { history.replaceState(null, '', d.hash); } catch (e) { return; }
+    }
+    draftBootD = d;
+  }
+  /** 画面を開いたとき（その画面の初期化のすぐあと）：選んでいたものを戻す。戻したら true */
+  function draftState(scr, key) {
+    var d = draftBootD;
+    if (!d || d.scr !== scr || d.hash !== location.hash) return false;
+    draftBootD = null;
+    var s = d.st || {};
+    if (scr === 'inb') {
+      inMode = s.inMode || inMode; inUnit = s.inUnit || ''; inLast = s.inLast || null; inCell = s.inCell || inCell; inType = s.inType || ''; inResale = !!s.inResale; inUQr = s.inUQr || '';
+      inBulk = s.inBulk === undefined ? null : s.inBulk; inChk = s.inChk || {}; inBkCell = s.inBkCell || {}; inBulkLast = s.inBulkLast || null; inBkCase = s.inBkCase || '';
+      if (s.buy) buy = s.buy; buyLast = s.buyLast || buyLast; buyCaseUnit = s.buyCaseUnit || ''; buyPlan = !!s.buyPlan; arrId = s.arrId || '';
+    } else if (scr === 'order') {
+      if (s.key && s.key === key && s.openInline) openInline = s.openInline;
+    } else if (scr === 'new') {
+      if (s.nf) nf = Object.assign(nf || {}, s.nf);
+    }
+    draftArm(d);
+    return true;
+  }
+  function draftArm(d) {
+    draftOn = d; draftUntil = Date.now() + 20000; draftQuiet = Date.now() + 2500;
+    if (Object.keys(d.f || {}).length || d.st) setTimeout(function () { toast('電話などで離れる前の、入れかけの内容を戻しました'); }, 300);
+    setTimeout(draftFill, 0);
+  }
+  /** 入れかけの欄を戻す（画面ができるたびに。人がさわった欄・もう入っている欄は変えない） */
+  function draftFill() {
+    var d = draftOn;
+    if (!d) return;
+    if (Date.now() > draftUntil || location.hash !== d.hash) { draftOn = null; return; }
+    Object.keys(d.f || {}).forEach(function (k) {
+      var el = k.charAt(0) === '#' ? document.getElementById(k.slice(1)) : document.querySelector('[data-scan="' + k.slice(5) + '"]');
+      if (!el || !$('main').contains(el) || el.getAttribute('data-dt')) return;
+      if (el.type === 'checkbox' || el.type === 'radio') { if (!el.checked) el.checked = true; return; }
+      if (el.tagName === 'SELECT' ? el.value !== d.f[k] : String(el.value || '') === '') el.value = d.f[k];
+    });
+  }
+  ['input', 'change'].forEach(function (ev) { document.addEventListener(ev, function (e) { if (e.isTrusted && e.target && e.target.setAttribute) e.target.setAttribute('data-dt', '1'); }, true); });
+  ['input', 'change', 'click'].forEach(function (ev) { document.addEventListener(ev, function () { clearTimeout(draftT); draftT = setTimeout(draftSnap, 700); }, true); });
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') draftSnap(); });
+  window.addEventListener('pagehide', draftSnap);
+  try { new MutationObserver(function () { if (draftOn) { clearTimeout(draftT2); draftT2 = setTimeout(draftFill, 30); } }).observe(document.getElementById('main'), { childList: true, subtree: true }); } catch (e) { /* なくても動く */ }
   // 速さの記録：前の通信で待った時間（3秒以上のとき）を次の通信に付けて送る → サーバーの「速さの記録」シートに残る
   var lastRt = null;
   function call(action, payload) {
@@ -917,6 +1002,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
   });
   function route() {
     var h = location.hash || '#/list';
+    if (draftBootD && draftBootD.scr === '' && draftBootD.hash === h) { var dg = draftBootD; draftBootD = null; draftArm(dg); } // 入れかけの欄だけ戻す画面（12/07b〜）
     document.body.classList.toggle('wide', h.indexOf('#/cal') === 0);
     var m = /^#\/order\/(.+)$/.exec(h);
     scanHandlers = {};
@@ -2889,7 +2975,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     mileEdit = false;
     setNav('#/list', '#/list');
     $('title').textContent = key.split('/')[1] || key;
-    if (!force) { $('main').innerHTML = ''; openInline = ''; chargeData = null; cntData = null; chosenLane = ''; }
+    if (!force) { $('main').innerHTML = ''; openInline = ''; chargeData = null; cntData = null; chosenLane = ''; draftState('order', key); } // 入れかけ（バスバー交換の枚数など）を戻す（12/07b〜）
     loading(true);
     orderScanHandlers();
     traceData = null; reEdit = false; rePrevOpen = false; plateReadMsg = ''; plateReadVal = '';
@@ -6765,7 +6851,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     $('title').textContent = '入庫';
     if (!sellerBusy) sellerData = null; // 開くたびに出品者の記録を読み直す（ほかの iPad で登録した分も出るように）
     loading(true);
-    invLoad(true).then(function () { inUnit = ''; inLast = null; inBulk = null; inChk = {}; inBkCell = {}; inBulkLast = null; inBkCase = ''; inUQr = ''; renderInbound(); }).catch(function (e) { toast(e.message); }).then(function () { loading(false); });
+    invLoad(true).then(function () { inUnit = ''; inLast = null; inBulk = null; inChk = {}; inBkCell = {}; inBulkLast = null; inBkCase = ''; inUQr = ''; draftState('inb'); renderInbound(); }).catch(function (e) { toast(e.message); }).then(function () { loading(false); });
     scanHandlers.incase = function (v) { return doInbound(v); };
     // ユニットのQRシール（12/03c〜）：1台ずつは入庫といっしょに、まとめて入庫・仕入れのあとは選んだユニットに
     scanHandlers.inuqr = function (v) { inUQr = String(v || '').trim(); renderInbound(); var el = document.querySelector('[data-scan="incase"]'); if (el) el.focus(); };
@@ -7416,6 +7502,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     $('title').textContent = '新しい受注の登録';
     nResult = null;
     nfReset();
+    draftState('new'); // 入れかけの受注を戻す（12/07b〜）
     loading(true);
     call('newForm').then(function (d) { nForm = d; renderNew(); }).catch(function (e) { toast(e.message); }).then(function () { loading(false); });
     if (!nRank) nRankLoad();
@@ -8291,12 +8378,12 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
   document.addEventListener('change', function (e) { if (e.target && e.target.id === 'nName' && location.hash === '#/new') { if (!nIdx) nIdxLoad(); nAutoAddr(); } });
   // 前に開いたときの「自分」があれば、待たずに画面を出す（確認は裏で）
   var meMem = memGet('me');
-  if (meMem) { me = meMem; acctLabel(); $('app').classList.remove('hidden'); route(); }
+  if (meMem) { me = meMem; acctLabel(); draftBoot(); $('app').classList.remove('hidden'); route(); }
   else loading(true);
   call('me').then(function (d) {
     me = d; fastSet(d.fast, d.fastActions); memPut('me', d); acctUpsert({ staffId: d.staffId, name: d.name, role: d.role, token: token }); acctLabel(); APP_VERSION = d.version || APP_VERSION; NEED_SCREEN = d.screen || d.version || NEED_SCREEN; versionCheck();
     wkLoad();
-    if (!meMem) { $('app').classList.remove('hidden'); route(); }
+    if (!meMem) { draftBoot(); $('app').classList.remove('hidden'); route(); }
   }).catch(function (e) { if (!meMem || /ログイン/.test(e.message)) showLogin(''); }).then(function () { if (!meMem) loading(false); });
 })();
 </script>
