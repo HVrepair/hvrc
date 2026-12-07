@@ -474,7 +474,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-06d';
+  var SCREEN_VERSION = '2026-12-07a';
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
   var IN_GAS = !!(window.google && google.script && google.script.run);
@@ -5179,7 +5179,8 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
         (gl.length ? '<div class="sgwarn">⚠ 数値の目安より下：' + esc(gl.join('・')) + '</div>' : '') +
         (catBad ? '<div class="sgwarn">⚠ ' + esc(d.cat === '半年' ? '使用可能' : '半年用') + 'の棚の分をふくみます（' + esc(d.grade) + '）</div>' : '') +
         '<button type="button" class="btn" data-cquick="' + esc(b.origin) + '" style="margin:6px 0 0;background:#B54708">即日対応分から使う（' + take + '本）</button>' +
-        '<button type="button" class="mini" data-cqback="' + esc(b.origin) + '" style="margin:4px 0 0">この即日対応分を棚に戻す</button></div>';
+        '<button type="button" class="mini" data-cqback="' + esc(b.origin) + '" style="margin:4px 0 0">この即日対応分を棚に戻す</button>' +
+        '<button type="button" class="mini" data-cqjunk="' + esc(b.origin) + '" data-cqjn="' + b.n + '" style="margin:4px 0 0 6px;color:#B42318;border-color:#B42318">ジャンクにする</button></div>';
     }).join('') + '</div>';
   }
   // ---- 棚の中を数え直す（11/27c〜）：棚の本数と、ユニットごとの残りの合計がずれているとき ----
@@ -5666,6 +5667,14 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
       }).catch(function (er) { loading(false); toast(er.message); });
       return;
     }
+    if ((t = e.target.closest('[data-cqjunk]'))) { // 即日対応分をジャンクに（12/07a〜）
+      var qj = t.getAttribute('data-cqjunk'), qjk = current.key;
+      confirmSheet('この即日対応分（' + t.getAttribute('data-cqjn') + '本）を、全部ジャンクにしますか？', 'ジャンクにする').then(function (ok) {
+        if (!ok) return;
+        call('cntQuickJunk', { origin: qj, key: qjk, noPf: true }).then(function (d) { cntData = d; cRowsInit(); invData = null; renderOrder(false); okToast((d.notes || []).join('／')); }).catch(function (er) { toast(er.message); });
+      });
+      return;
+    }
     if ((t = e.target.closest('[data-cqback]'))) {
       var qb = t.getAttribute('data-cqback'), qbk = current.key;
       confirmSheet('この即日対応分を、元の棚に戻しますか？', '棚に戻す').then(function (ok) {
@@ -5727,6 +5736,20 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     if (invData) renderInv(); else loading(true);
     invLoad(true).then(function () { memPut('inv', invData); if (location.hash === '#/inv') renderInv(); }).catch(function (e) { toast(e.message); }).then(function () { loading(false); });
   }
+  document.addEventListener('click', function (e) { // 在庫の画面の即日対応分（12/07a〜）
+    if (location.hash !== '#/inv') return;
+    var t = e.target.closest('[data-iqback],[data-iqjunk]');
+    if (!t) return;
+    var junk = t.hasAttribute('data-iqjunk'), og = t.getAttribute(junk ? 'data-iqjunk' : 'data-iqback');
+    confirmSheet(junk ? 'この即日対応分（' + t.getAttribute('data-iqn') + '本）を、全部ジャンクにしますか？' : 'この即日対応分を、元の棚に戻しますか？', junk ? 'ジャンクにする' : '棚に戻す').then(function (ok) {
+      if (!ok) return;
+      loading(true);
+      call(junk ? 'cntQuickJunk' : 'cntQuickBack', { origin: og }).then(function (r) {
+        okToast(r.note || '');
+        return invLoad(true).then(function () { memPut('inv', invData); if (location.hash === '#/inv') renderInv(); });
+      }).catch(function (er) { toast(er.message); }).then(function () { loading(false); });
+    });
+  });
   function renderInv() {
     var d = invData;
     var item = function (id) { var x = d.items.filter(function (i) { return i.id === id; })[0]; return x ? x.count : 0; };
@@ -5785,6 +5808,14 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
     html += '<tr class="one new"><td class="rk">新品</td>' + cell(newTotal, 'sum') + '<td colspan="' + G.length + '" class="memo">新品棚 ' + item('NEW-MOD') + '本＋新品ユニット ' + item('NEW-UNIT') + '台（×28本）</td></tr>';
     }
     html += '</table></div>';
+    if (C && (C.quick || []).length) { // 即日対応分：棚に戻す・ジャンクにする（12/07a〜。修理を開かなくてもここで）
+      html += '<div class="sgwait" style="border-color:#F79009;background:#FFFAEB;margin:10px 0"><b>⚡ 即日対応分（充電したまま）</b><div class="meta">修理で使うときは、その修理の充電開始で「即日対応分から使う」</div>' + C.quick.map(function (b) {
+        return '<div class="sgl"><b>元' + esc(b.no) + '分</b>　' + b.n + '本' + (b.model ? '<span class="meta">（' + esc(b.model + (b.grade ? '・' + b.grade : '')) + '）</span>' : '') +
+          '<div class="meta">' + esc(b.lines.map(function (l) { return (l.unit || 'ユニット不明') + (l.rangeLabel ? ' ' + l.rangeLabel : '') + ' ' + l.n + '本（' + l.shelfLabel + '）'; }).join('・')) + (b.at ? '・' + esc(b.at) + 'から' : '') + '</div>' +
+          '<button type="button" class="mini" data-iqback="' + esc(b.origin) + '" style="margin:4px 0 0">棚に戻す</button>' +
+          '<button type="button" class="mini" data-iqjunk="' + esc(b.origin) + '" data-iqn="' + b.n + '" style="margin:4px 0 0 6px;color:#B42318;border-color:#B42318">ジャンクにする</button></div>';
+      }).join('') + '</div>';
+    }
     if (C && C.old && C.old.length) { // 登録から3か月（90日）をこえたモジュール（11/27〜）
       var ov = C.old.filter(function (x) { return x.over; }), sn = C.old.filter(function (x) { return !x.over; });
       var orow = function (x) { return esc((x.unit || 'ユニット不明') + '（' + x.label + (x.rangeLabel ? '・' + x.rangeLabel : '') + '）' + x.n + '本・登録から' + x.days + '日'); };
