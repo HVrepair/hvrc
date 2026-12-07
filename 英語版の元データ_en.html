@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>HVRC Business App – First-time Setup (Staff)</title>
+<style>
+@page { size: A4; margin: 0 }
+:root { --navy:#1E3A5F; --red:#E5483B; --org:#B5470B; --line:#CBD5E1; --sub:#64748B; --text:#1F2937; --app:#F3F4F1; --blue:#1F5FAF; }
+* { box-sizing: border-box }
+html,body { margin:0; padding:0; background:#fff }
+body { font-family: 'Noto Sans CJK JP', sans-serif; color: var(--text); font-size: 9.6pt; line-height: 1.6; }
+.page { position: relative; width: 210mm; height: 297mm; padding: 16mm 16mm 18mm; overflow: hidden; page-break-after: always; }
+.page:last-child { page-break-after: auto }
+.foot { position: absolute; left: 16mm; right: 16mm; bottom: 9mm; display: flex; justify-content: space-between; font-size: 6.8pt; color: #333 }
+b, strong { font-weight: 700 }
+.jp { color: var(--sub); font-size: .86em; font-weight: 400 }
+/* headers */
+.bar { background: var(--navy); color: #fff; border-radius: 5pt; padding: 9pt 13pt; display: flex; align-items: center; gap: 11pt; margin-bottom: 13pt; }
+.bar.org { background: var(--org) }
+.bar .st { text-align: center; line-height: 1; flex: none }
+.bar .st small { display: block; font-size: 6.5pt; letter-spacing: .08em; font-weight: 700 }
+.bar .st span { display: inline-flex; width: 17pt; height: 17pt; border: 1.4pt solid #fff; border-radius: 50%; align-items: center; justify-content: center; font-size: 11pt; font-weight: 700; margin-top: 2pt }
+.bar h2 { margin: 0; font-size: 15pt; line-height: 1.2 }
+.bar .sub { font-size: 8.2pt; opacity: .9; margin-top: 2pt }
+.bar.plain h2 { font-size: 14pt }
+h3 { font-size: 11.5pt; color: var(--navy); margin: 14pt 0 6pt; padding-bottom: 4pt; border-bottom: 1.2pt solid var(--navy) }
+p { margin: 0 0 6pt }
+/* boxes */
+.warn { background: #FFF8E6; border: 1pt solid #F2D27A; border-radius: 5pt; padding: 7pt 10pt; margin: 10pt 0; font-size: 9pt }
+.ok { background: #ECF8EF; border: 1pt solid #A6DDB6; border-radius: 5pt; padding: 7pt 10pt; margin: 10pt 0; font-size: 9pt }
+.info { background: #F5F7FA; border: 1pt solid var(--line); border-radius: 5pt; padding: 8pt 11pt; margin: 10pt 0; font-size: 9pt }
+.info .t { font-weight: 700; color: var(--navy); margin-bottom: 3pt; font-size: 10pt }
+/* step list */
+.two { display: flex; gap: 16pt; align-items: flex-start }
+.two > .shot { flex: none; width: 150pt }
+.two > .steps { flex: 1 }
+.steps .s { display: flex; gap: 8pt; margin-bottom: 9pt }
+.num { flex: none; width: 16pt; height: 16pt; border-radius: 50%; background: var(--red); color: #fff; font-weight: 700; font-size: 8.5pt; display: flex; align-items: center; justify-content: center; margin-top: 1pt }
+.num.i { background: var(--navy) }
+.num.ok { background: var(--navy); font-size: 9pt }
+.steps .s .h { font-weight: 700; font-size: 9.8pt }
+.steps .s .d { color: #475569; font-size: 8.4pt; line-height: 1.55 }
+.cap { text-align: center; font-size: 7.6pt; color: #475569; margin-top: 4pt }
+/* phone mock */
+.ph { border: 1.3pt solid #B8C0CC; border-radius: 13pt; background: var(--app); overflow: hidden; box-shadow: 0 2pt 6pt rgba(0,0,0,.12); font-size: 7pt; line-height: 1.45; position: relative }
+.ph .in { padding: 9pt }
+.ph .top { background: #1B2333; color: #fff; padding: 6pt 8pt; display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 7.4pt }
+.ph .top .b { border: .8pt solid #fff8; border-radius: 4pt; padding: 1pt 5pt; font-size: 6.2pt; font-weight: 400 }
+.ph .card { background: #fff; border: .8pt solid #E3E6EA; border-radius: 6pt; padding: 6pt 7pt; margin-bottom: 5pt }
+.ph .lab { font-size: 6.2pt; color: #667085; margin: 5pt 0 2pt }
+.ph .f { background: #fff; border: .9pt solid #D0D5DD; border-radius: 5pt; padding: 4pt 6pt; font-size: 7pt; min-height: 15pt }
+.ph .btn { background: var(--blue); color: #fff; border-radius: 5pt; text-align: center; padding: 5pt; font-weight: 700; font-size: 7pt; margin-top: 6pt }
+.ph .btn.sub { background: #fff; color: var(--blue); border: .9pt solid #B2C6E4 }
+.ph .meta { color: #667085; font-size: 6.2pt }
+.ph .hl { outline: 1.6pt solid var(--red); outline-offset: 1.5pt; border-radius: 5pt; position: relative }
+.ph .tag { position: absolute; left: -7pt; top: -7pt; width: 11pt; height: 11pt; border-radius: 50%; background: var(--red); color: #fff; font-size: 6.4pt; font-weight: 700; display: flex; align-items: center; justify-content: center; z-index: 2 }
+.ph .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 4pt; margin-bottom: 5pt }
+.ph .tile { background: #fff; border: .8pt solid #E3E6EA; border-radius: 6pt; padding: 4pt 6pt }
+.ph .tile .v { font-size: 10pt; font-weight: 700; line-height: 1.2 }
+.ph .tile .v small { font-size: 6pt; font-weight: 400 }
+.ph .tile .k { font-size: 5.8pt; color: #667085 }
+.ph .seg { display: flex; border: .8pt solid #D0D5DD; border-radius: 5pt; overflow: hidden; margin: 4pt 0; background: #fff }
+.ph .seg span { flex: 1; text-align: center; padding: 3pt 0; font-size: 6.4pt }
+.ph .seg span.on { background: #1B2333; color: #fff; font-weight: 700 }
+.ph table { width: 100%; border-collapse: collapse; font-size: 6pt; background: #fff }
+.ph th { background: #EEF1F5; font-weight: 700; padding: 2pt 3pt; text-align: left }
+.ph td { padding: 2.2pt 3pt; border-top: .5pt solid #EEE }
+.ph .duty { background: #FFF4E0; border: .8pt solid #F5C77E; border-radius: 6pt; padding: 4pt 6pt; font-size: 6pt; color: #5B3B00; margin-bottom: 5pt }
+.ios { background: #F2F2F7 }
+.url { background: #E4E6EB; border-radius: 6pt; text-align: center; font-size: 6.4pt; padding: 3pt; margin: 7pt 8pt 6pt }
+.menu .it { background: #fff; display: flex; justify-content: space-between; padding: 4.5pt 8pt; border-bottom: .5pt solid #E5E5EA; font-size: 6.6pt }
+/* flow */
+.flow { display: grid; grid-template-columns: repeat(3,1fr); gap: 13pt 11pt; margin-top: 10pt }
+.fc { border: 1.3pt solid var(--navy); border-radius: 7pt; padding: 13pt 9pt 8pt; position: relative; background: #F7F9FC }
+.fc .t { position: absolute; top: -8pt; left: 10pt; background: var(--navy); color: #fff; font-size: 7pt; font-weight: 700; border-radius: 8pt; padding: 1pt 8pt }
+.fc.o { border-color: var(--org); background: #FFF7F0 } .fc.o .t { background: var(--org) }
+.fc .e { font-size: 15pt; line-height: 1.1 }
+.fc .h { font-weight: 700; color: var(--navy); font-size: 9.6pt; margin: 2pt 0 2pt; line-height: 1.3 }
+.fc.o .h { color: var(--org) }
+.fc .d { font-size: 7.6pt; color: #475569; line-height: 1.5 }
+table.tb { width: 100%; border-collapse: collapse; font-size: 8.8pt; margin: 8pt 0 }
+table.tb th, table.tb td { border: .8pt solid var(--line); padding: 6pt 8pt; vertical-align: top; text-align: left }
+table.tb th { background: #EEF2F7; width: 30% }
+.qrbox { display: flex; gap: 14pt; align-items: center; border: 1pt solid var(--line); background: #F5F7FA; border-radius: 6pt; padding: 11pt 13pt; margin-top: 12pt }
+.qr { background: #fff; flex: none }
+.dot { display: inline-block; width: 12pt; height: 12pt; border-radius: 50%; background: var(--red); color: #fff; font-size: 7pt; font-weight: 700; text-align: center; line-height: 12pt; margin-right: 3pt }
+</style></head>
+<body>
+
+<!-- 1 cover -->
+<div class="page">
+  <div style="position:absolute;left:16mm;top:16mm;bottom:30mm;width:4pt;background:var(--navy)"></div>
+  <div style="position:absolute;left:31mm;right:20mm;top:85mm">
+    <div style="font-size:9.5pt;line-height:1.8;color:#334155">Nisshin International Co., Ltd. — Battery Division<br>Hybrid Battery Repair Center (HVRC)</div>
+    <div style="font-size:25pt;font-weight:700;color:var(--navy);line-height:1.25;margin:18pt 0 8pt">HVRC Business App<br>First-time Setup</div>
+    <div style="font-size:12pt;color:#334155">For staff · illustrated guide (about 10 minutes per person)</div>
+    <div style="margin-top:26pt;font-size:9pt;line-height:1.9;color:#334155">
+      Each staff member does this setup on their own phone or iPad before starting to use the app.<br>
+      ① Add to home screen　② Log in　③ Change your password<br>
+      ④ Get notifications　⑤ Check your paid leave days<br>
+      ⑥ Hire date &amp; paid leave (done by a store manager / administrator)
+    </div>
+    <div style="margin-top:16pt;font-size:8.6pt;color:#334155">December 2026 (app version 2026-12-07f) · Japanese edition: 「HVRC業務アプリ はじめての設定（スタッフ用）」</div>
+    <div style="display:flex;gap:14pt;align-items:center;margin-top:26pt">
+      <div class="qr" style="width:104pt;height:104pt;border:1pt solid var(--line);border-radius:6pt;padding:4pt">{{QR}}</div>
+      <div style="font-size:9pt;line-height:1.7">
+        <div style="font-size:11pt;font-weight:700;color:var(--navy);margin-bottom:3pt">QR code to open the app</div>
+        Scan it with your phone camera to open the app page.<br>
+        <span style="color:#475569">https://hvrepair.github.io/hvrc/</span><br>
+        Then add it to your home screen as shown in STEP ①.
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>HVRC Business App · First-time Setup (Staff)</span><span>1 / 10</span></div>
+</div>
+
+<!-- 2 flow -->
+<div class="page">
+  <div class="bar plain"><h2>Setup steps</h2></div>
+  <p>Go through the steps from top to bottom. Only ⑥ is done by a store manager or administrator.</p>
+  <div class="flow">
+    <div class="fc"><div class="t">① 2 min</div><div class="e">📲</div><div class="h">Add to home screen</div><div class="d">Open the app page in Safari and tap “Add to Home Screen”</div></div>
+    <div class="fc"><div class="t">② 1 min</div><div class="e">🔑</div><div class="h">Log in</div><div class="d">With the login ID and first password from the administrator. Switch the app to English</div></div>
+    <div class="fc"><div class="t">③ 1 min</div><div class="e">🔒</div><div class="h">Change your password</div><div class="d">At the bottom of My page. 8+ characters, letters and numbers</div></div>
+    <div class="fc"><div class="t">④ 2 min</div><div class="e">🔔</div><div class="h">Get notifications</div><div class="d">New orders, re-repairs and schedule changes arrive on your phone</div></div>
+    <div class="fc"><div class="t">⑤ 3 min</div><div class="e">🗓️</div><div class="h">Check your paid leave days</div><div class="d">Check your remaining paid leave. Enter leave you took before the app</div></div>
+    <div class="fc o"><div class="t">⑥ Manager / admin</div><div class="e">🧾</div><div class="h">Hire date &amp; paid leave</div><div class="d">Enter the hire date and current balance; paid leave is then granted automatically</div></div>
+  </div>
+
+  <h3>Before you start (from the administrator)</h3>
+  <p>Ask the administrator to write in these items.</p>
+  <table class="tb">
+    <tr><th>App address</th><td style="display:flex;justify-content:space-between;align-items:center;gap:10pt"><span>https://hvrepair.github.io/hvrc/<br><span style="font-size:7.6pt;color:var(--sub)">Or scan this QR code with your camera →</span></span><span class="qr" style="width:58pt;height:58pt;display:block">{{QR}}</span></td></tr>
+    <tr><th>Login ID</th><td style="height:28pt"></td></tr>
+    <tr><th>First password</th><td style="height:28pt;color:var(--sub);font-size:8pt">(you change it to your own in ③)</td></tr>
+  </table>
+  <div class="warn">⚠ The first password is shown <b>only once</b>, when the administrator registers you. If you lose it, ask the administrator to <b>reissue</b> it.</div>
+  <p style="font-size:8.4pt">Devices: iPhone / iPad (notifications need iOS 16.4 or later). Android also works.<br>
+  Language: the app can be shown in English. You switch it on the login screen (STEP ②). Words that are not translated yet stay in Japanese, so this guide also shows the Japanese label in grey, like <b>Log in</b> <span class="jp">（ログイン）</span>.</p>
+  <div class="foot"><span>HVRC Business App · First-time Setup (Staff)</span><span>2 / 10</span></div>
+</div>
+
+<!-- 3 STEP 1 -->
+<div class="page">
+  <div class="bar"><div class="st"><small>STEP</small><span>1</span></div><div><h2>Add to home screen</h2><div class="sub">So the app opens like a normal app (iPhone / iPad, Safari)</div></div></div>
+  <div style="display:flex;gap:12pt">
+    <div style="flex:1">
+      <div class="ph ios" style="height:190pt">
+        <div class="url">hvrepair.github.io/hvrc/</div>
+        <div style="margin:4pt 8pt;height:118pt;border:1pt dashed #C9CED6;border-radius:6pt;background:#fff;text-align:center;padding-top:40pt"><b style="font-size:9pt;color:var(--navy)">HVRC Work</b><div class="meta">login screen</div></div>
+        <div style="position:absolute;bottom:0;left:0;right:0;display:flex;justify-content:space-around;align-items:center;padding:6pt 0;background:#F9F9FB;border-top:.5pt solid #ddd;font-size:8pt;color:#888">‹ › <span class="hl" style="color:#1F5FAF;font-weight:700;padding:0 3pt">⬆︎</span> 📖 ⧉</div>
+      </div>
+      <div style="text-align:center;font-weight:700;font-size:8.4pt;margin-top:6pt">1. Open in Safari, tap “Share”</div>
+      <div class="cap">The □↑ button at the bottom (or top). If you can't see it: “…” → “Share”</div>
+    </div>
+    <div style="flex:1">
+      <div class="ph ios" style="height:190pt">
+        <div class="url">hvrepair.github.io/hvrc/</div>
+        <div class="menu" style="margin-top:30pt">
+          <div class="it">Copy <span>⧉</span></div>
+          <div class="it">Add to Reading List <span>👓</span></div>
+          <div class="it">Add Bookmark <span>📖</span></div>
+          <div class="it hl" style="margin:3pt 4pt;border-bottom:0"><b>Add to Home Screen</b> <span>⊞</span></div>
+          <div class="it">Find on Page <span>🔍</span></div>
+        </div>
+      </div>
+      <div style="text-align:center;font-weight:700;font-size:8.4pt;margin-top:6pt">2. “Add to Home Screen”</div>
+      <div class="cap">If you can't see it, scroll down</div>
+    </div>
+    <div style="flex:1">
+      <div class="ph ios" style="height:190pt">
+        <div style="display:flex;justify-content:space-between;padding:8pt 8pt 0;font-size:6.6pt"><span style="color:#1F5FAF">Cancel</span><b>Add to Home Screen</b><span class="hl" style="color:#1F5FAF;font-weight:700;padding:0 2pt">Add</span></div>
+        <div style="width:36pt;height:36pt;border-radius:8pt;background:var(--navy);color:#fff;font-size:6.5pt;font-weight:700;display:flex;align-items:center;justify-content:center;text-align:center;margin:12pt auto 6pt;line-height:1.2">HVRC<br>業務</div>
+        <div style="background:#fff;margin:0 14pt;border-radius:5pt;text-align:center;padding:3pt;font-size:6.6pt">HVRC業務</div>
+        <div class="meta" style="text-align:center;margin-top:3pt">hvrepair.github.io</div>
+        <div style="display:flex;justify-content:space-around;margin-top:18pt;padding:0 6pt;font-size:5.6pt;color:#555;text-align:center">
+          <div><div style="width:20pt;height:20pt;border-radius:5pt;background:#D9DCE1;margin:0 auto 2pt"></div>Phone</div>
+          <div><div style="width:20pt;height:20pt;border-radius:5pt;background:#D9DCE1;margin:0 auto 2pt"></div>Camera</div>
+          <div><div style="width:20pt;height:20pt;border-radius:5pt;background:#D9DCE1;margin:0 auto 2pt"></div>LINE</div>
+          <div><div class="hl" style="width:20pt;height:20pt;border-radius:5pt;background:var(--navy);margin:0 auto 2pt;color:#fff;font-size:4.6pt;font-weight:700;display:flex;align-items:center;justify-content:center">HVRC</div>HVRC業務</div>
+        </div>
+      </div>
+      <div style="text-align:center;font-weight:700;font-size:8.4pt;margin-top:6pt">3. “Add” at the top right</div>
+      <div class="cap">“HVRC業務” appears on your home screen</div>
+    </div>
+  </div>
+  <div class="ok">✓ From now on, open the app from <b>“HVRC業務” on the home screen</b>. The Safari page has a separate login, so open the app from the home screen and log in there (notifications can also only be set up from the home-screen app).</div>
+  <p style="font-size:8.4pt">Android: open the page in Chrome, then “⋮” at the top right → “Add to Home screen” (or “Install app”).</p>
+  <div class="qrbox">
+    <div class="qr" style="width:100pt;height:100pt">{{QR}}</div>
+    <div style="font-size:9pt;line-height:1.75">
+      <div style="font-size:11pt;font-weight:700;color:var(--navy);margin-bottom:4pt">Open the app page with the QR code</div>
+      <b>a.</b> Open the iPhone “Camera” and point it at this QR code<br>
+      <b>b.</b> Tap the yellow “hvrepair.github.io” that appears → the page opens in Safari<br>
+      <b>c.</b> Add it to the home screen with steps 1–3 above<br>
+      <span style="color:#475569;font-size:8pt">If it opens in another browser (Chrome etc.), open Safari and type https://hvrepair.github.io/hvrc/<br>Android: scan with the camera (or Google Lens) and open it in Chrome.</span>
+    </div>
+  </div>
+  <div class="foot"><span>HVRC Business App · First-time Setup (Staff)</span><span>3 / 10</span></div>
+</div>
+
+<!-- 4 STEP 2 -->
+<div class="page">
+  <div class="bar"><div class="st"><small>STEP</small><span>2</span></div><div><h2>Log in</h2><div class="sub">Open “HVRC業務” on the home screen</div></div></div>
+  <div class="two">
+    <div class="shot">
+      <div class="ph"><div class="in" style="padding:11pt">
+        <div style="font-weight:700;font-size:9.5pt;color:var(--navy)">HVRC Work</div>
+        <div class="meta">Hybrid Battery Repair Center</div>
+        <div class="lab">Login ID</div><div class="f hl"><span class="tag">2</span>yamada</div>
+        <div class="lab">Password</div><div class="f hl"><span class="tag">3</span>••••••••</div>
+        <div class="btn hl"><span class="tag">4</span>Log in</div>
+        <div style="text-align:center;margin-top:9pt;font-size:6.6pt"><span class="hl" style="padding:1pt 4pt"><span class="tag">1</span>🌐 <span style="color:#1F5FAF">日本語</span> ｜ <span style="color:#1F5FAF">English</span></span></div>
+      </div></div>
+      <div class="cap">Login screen</div>
+    </div>
+    <div class="steps">
+      <div class="s"><div class="num">1</div><div><div class="h">Tap “English” at the bottom</div><div class="d">The screens switch to English. This is remembered on this device. To switch later, tap 🌐 in the black bar at the top of the app</div></div></div>
+      <div class="s"><div class="num">2</div><div><div class="h">Enter your Login ID</div><div class="d">The one from the administrator (e.g. yamada). Upper or lower case both work</div></div></div>
+      <div class="s"><div class="num">3</div><div><div class="h">Enter your Password</div><div class="d">The first time, use the password from the administrator</div></div></div>
+      <div class="s"><div class="num">4</div><div><div class="h">Tap “Log in” <span class="jp">（ログイン）</span></div><div class="d">You're in when the “Repair list” appears</div></div></div>
+    </div>
+  </div>
+  <div class="warn">⚠ If you enter the wrong password <b>5 times, you are locked out for 15 minutes</b>. If you have forgotten it, ask the administrator to reissue your password.</div>
+  <div class="info"><div class="t">How login works</div>
+    You are logged out <b>6 hours after your last action</b>. When you see “Your login expired. Please log in again”, just log in again.<br>
+    The tabs at the bottom are “Repairs”, “Schedule”, “Stock” and “My page”. Steps ③–⑤ are done on <b>My page</b>.</div>
+  <div class="two">
+    <div class="shot">
+      <div class="ph">
+        <div class="top">My page <span class="b">Refresh</span></div>
+        <div class="in">
+          <div class="card"><b style="font-size:8pt">Yamada</b><div class="meta">Staff</div></div>
+          <div class="card" style="border-left:3pt solid var(--navy)">
+            <div style="display:flex;justify-content:space-between"><b>⏱ Attendance &amp; days off</b></div>
+            <div class="hl" style="text-align:right;color:#1F5FAF;font-size:6pt;margin:2pt 0">Enter / view attendance &amp; days off ›</div>
+            <div class="meta">Not clocked in yet</div>
+            <div style="display:flex;gap:4pt"><div class="btn" style="flex:1;margin-top:3pt">In</div><div class="btn" style="flex:1;margin-top:3pt;background:#B54708;opacity:.45">Out</div></div>
+            <div class="meta" style="margin-top:3pt">Nov days off: Day off 4 / 9 (4 left) · Paid leave 1 (14 left)</div>
+          </div>
+          <div class="card"><b>Petty cash</b> <span class="meta">Enter / view ›</span></div>
+          <div class="meta" style="text-align:center">⋮</div>
+          <div class="card" style="margin-bottom:0"><b>Notifications</b> · <b>Change password</b><div class="meta">at the very bottom</div></div>
+        </div>
+      </div>
+      <div class="cap">My page (rightmost tab at the bottom)</div>
+    </div>
+    <div class="steps" style="padding-top:4pt">
+      <div class="s"><div class="num i">i</div><div class="d" style="font-size:9pt;color:var(--text)"><b>My page</b> shows your name, clock-in / clock-out, this month's days off and your work figures.</div></div>
+      <div class="s"><div class="num i">i</div><div class="d" style="font-size:9pt;color:var(--text)">Password change and notification settings are at the <b>very bottom</b> of My page (scroll down).</div></div>
+      <div class="s"><div class="num i">i</div><div class="d" style="font-size:9pt;color:var(--text)">Days off and paid leave: in the <b>“⏱ Attendance &amp; days off”</b> card, tap <b>“Enter / view attendance &amp; days off ›”</b> <span class="jp">（勤怠・休みを入れる・見る ›）</span>.</div></div>
+      <div class="s"><div class="num i">i</div><div class="d" style="font-size:9pt;color:var(--text)">To switch to another account or log out, tap 👤 in the black bar at the top.</div></div>
+    </div>
+  </div>
+  <div class="foot"><span>HVRC Business App · First-time Setup (Staff)</span><span>4 / 10</span></div>
+</div>
+
+<!-- 5 STEP 3 -->
+<div class="page">
+  <div class="bar"><div class="st"><small>STEP</small><span>3</span></div><div><h2>Change your password</h2><div class="sub">My page → very bottom, “Change password” <span style="opacity:.8">（パスワードの変更）</span></div></div></div>
+  <div class="two">
+    <div class="shot">
+      <div class="ph"><div class="in" style="padding:11pt">
+        <div style="font-weight:700;font-size:7.6pt;margin-bottom:4pt">Change password</div>
+        <div class="f hl" style="margin-bottom:6pt"><span class="tag">1</span>••••••••</div>
+        <div class="f hl" style="margin-bottom:6pt"><span class="tag">2</span>••••••••••</div>
+        <div class="f hl"><span class="tag">3</span>••••••••••</div>
+        <div class="btn hl" style="margin-top:9pt"><span class="tag">4</span>Change</div>
+      </div></div>
+      <div class="cap">Bottom of My page</div>
+    </div>
+    <div class="steps">
+      <div class="s"><div class="num">1</div><div><div class="h">Current password</div><div class="d">The first password from the administrator</div></div></div>
+      <div class="s"><div class="num">2</div><div><div class="h">New password (8+ letters and numbers)</div><div class="d">Mix letters and numbers, at least 8 characters (e.g. something like hv2026kanda)</div></div></div>
+      <div class="s"><div class="num">3</div><div><div class="h">New password (again)</div><div class="d">The same as 2 once more</div></div></div>
+      <div class="s"><div class="num">4</div><div><div class="h">Tap “Change” <span class="jp">（変更する）</span></div><div class="d">Done when you see “Password changed. Log in with the new password next time”. From now on, log in with the new password</div></div></div>
+    </div>
+  </div>
+  <div class="warn">⚠ Don't tell your new password to anyone. The checklist records <b>“who tapped it”</b> by this login.</div>
+  <div class="info">
+    <b>“The two new passwords do not match”</b> → enter 2 and 3 again.<br>
+    <b>“The current password is wrong”</b> → check 1 again.<br>
+    <b>“The new password must be 8+ characters mixing letters and numbers”</b> → in 2 and 3, use 8 or more characters that include both letters and numbers.
+  </div>
+  <div class="foot"><span>HVRC Business App · First-time Setup (Staff)</span><span>5 / 10</span></div>
+</div>
+
+<!-- 6 STEP 4 -->
+<div class="page">
+  <div class="bar"><div class="st"><small>STEP</small><span>4</span></div><div><h2>Get notifications</h2><div class="sub">My page → “Notifications (new orders, re-repairs)”</div></div></div>
+  <p>Your phone gets a notification when a new order or re-repair is registered, and when a schedule changes (not for ones you register yourself). <b>Set this up on each device.</b></p>
+  <div class="two">
+    <div class="shot">
+      <div class="ph"><div class="in">
+        <div style="font-weight:700;font-size:7pt">Notifications (new orders, re-repairs)</div>
+        <div class="meta" style="margin:3pt 0">You get a notification on this device when a new order or re-repair is registered (not for ones you register yourself).</div>
+        <div class="btn hl" style="margin-top:7pt"><span class="tag">1</span>Receive notifications on this device</div>
+      </div></div>
+      <div class="cap">Before you receive notifications</div>
+    </div>
+    <div class="steps">
+      <div class="s"><div class="num">1</div><div class="h">Tap “Receive notifications on this device”</div></div>
+      <div class="s"><div class="num">2</div><div class="h">In the confirmation that appears, tap “Allow”</div></div>
+      <div style="width:150pt;margin:4pt 0 0 24pt;background:#EDEDF1;border-radius:10pt;box-shadow:0 2pt 8pt rgba(0,0,0,.18);text-align:center;font-size:7pt;overflow:hidden">
+        <div style="padding:9pt 9pt 7pt"><b>“HVRC業務” Would Like to Send You Notifications</b><div style="margin-top:3pt;font-size:6.4pt">Notifications may include alerts, sounds, and icon badges. These can be configured in Settings.</div></div>
+        <div style="display:flex;border-top:.6pt solid #C8C8CC"><div style="flex:1;padding:5pt;color:#1F5FAF;border-right:.6pt solid #C8C8CC">Don't Allow</div><div style="flex:1;padding:5pt;color:#1F5FAF;font-weight:700;outline:1.6pt solid var(--red);outline-offset:-2pt;border-radius:4pt">Allow</div></div>
+      </div>
+      <div class="cap" style="text-align:left;margin-left:24pt">(Example from iPhone. Don't tap “Don't Allow”)</div>
+    </div>
+  </div>
+  <div class="two" style="margin-top:12pt">
+    <div class="shot">
+      <div class="ph"><div class="in">
+        <div style="font-weight:700;font-size:7pt">Notifications (new orders, re-repairs)</div>
+        <div class="hl" style="color:#067647;font-weight:700;margin:6pt 0 4pt;font-size:6.6pt;padding:1pt 2pt">This device receives notifications</div>
+        <div style="display:flex;gap:4pt"><div class="btn sub hl" style="flex:1;font-size:6pt"><span class="tag">3</span>Send test notification</div><div class="btn sub" style="flex:1;font-size:6pt">Stop notifications</div></div>
+      </div></div>
+      <div class="cap">When you receive notifications</div>
+    </div>
+    <div class="steps">
+      <div class="s"><div class="num ok">✓</div><div class="h">When it says “This device receives notifications”, the setup is done</div></div>
+      <div class="s"><div class="num">3</div><div><div class="h">Tap “Send test notification” to check</div><div class="d">OK if an “HVRC業務” notification arrives within a few seconds</div></div></div>
+    </div>
+  </div>
+  <div class="warn">
+    ⚠ On iPhone this works only with <b>iOS 16.4 or later</b>, and only when opened from <b>“HVRC業務” on the home screen</b>. If you opened the Safari page, you'll see “On iPhone, set this up from the app added with Safari's ‘Add to Home Screen’…” (go to STEP ①).<br>
+    ⚠ If you tapped “Don't Allow”: iPhone “Settings” → “Notifications” → “HVRC業務” → turn on “Allow Notifications” → start again from 1.<br>
+    ⚠ After changing phones or reinstalling the app, do this setup again.
+  </div>
+  <div class="foot"><span>HVRC Business App · First-time Setup (Staff)</span><span>6 / 10</span></div>
+</div>
+
+<!-- 7 STEP 5 -->
+<div class="page">
+  <div class="bar"><div class="st"><small>STEP</small><span>5</span></div><div><h2>Check your paid leave days</h2><div class="sub">My page → “⏱ Attendance &amp; days off” → “Enter / view attendance &amp; days off ›”</div></div></div>
+  <div class="two">
+    <div class="shot" style="width:162pt">
+      <div class="ph">
+        <div class="top">‹ Back <span class="b">Refresh</span></div>
+        <div class="in">
+          <div style="font-weight:700;font-size:7.6pt">Yamada's attendance &amp; days off</div>
+          <div class="meta" style="margin-bottom:4pt">◀ <b style="color:#333">Nov 2026</b> ▶</div>
+          <div class="card" style="font-size:6.2pt">Days worked <b>14</b> · Paid leave <b>1</b><br>Total hours <b>118:30</b> · Overtime <b>3:10</b></div>
+          <div class="tiles">
+            <div class="tile"><div class="v">4<small> / 9 days</small></div><div class="k">Day off (weekends this month: 9)</div></div>
+            <div class="tile"><div class="v">5<small> days</small></div><div class="k">Days off left</div></div>
+            <div class="tile"><div class="v">1<small> day</small></div><div class="k">Paid leave (this month)</div></div>
+            <div class="tile hl"><span class="tag">1</span><div class="v">14<small> days</small></div><div class="k">Paid leave left (granted 23)</div></div>
+            <div class="tile"><div class="v">5<small> days</small></div><div class="k">Total days off this month</div></div>
+          </div>
+          <div class="duty"><b>5 days of paid leave a year: still need 3 days</b> (5 days between 2026/4/1 and <b>2027/3/31</b>. Taken 2 · 137 days to go)</div>
+          <div class="btn" style="background:#1570EF;margin-top:0">📅 Add / cancel days off (select days in bulk)</div>
+        </div>
+      </div>
+      <div class="cap">Attendance &amp; days off screen (top part)</div>
+    </div>
+    <div class="steps">
+      <div class="s"><div class="num">1</div><div><div class="h">Check that “Paid leave left” matches the number of days you expect</div><div class="d">The number in brackets is the total granted so far</div></div></div>
+      <div class="s"><div class="num i">i</div><div class="d" style="font-size:9pt;color:var(--text)">Further down the same screen, <b>“Paid leave details”</b> shows the grant date, granted, used, left and expiry. Paid leave expires 2 years after it is granted, and the oldest is used first.</div></div>
+      <div class="s"><div class="num i">i</div><div class="d" style="font-size:9pt;color:var(--text)">If you see <b>“5 days of paid leave a year: still need ○ days”</b>, plan to take them before the deadline (the law requires 5 days a year).</div></div>
+      <div class="s"><div class="num i" style="background:var(--navy)">!</div><div class="d" style="font-size:9pt;color:var(--text)">If the balance <b>stays at 0 or is wrong</b>, tell a store manager / administrator (they fix it in STEP ⑥).</div></div>
+      <div class="s"><div class="num i">i</div><div class="d" style="font-size:9pt;color:var(--text)">This screen also shows your clock-in / clock-out times for each day. Tap a day to fix a punch, lock 🔒 a day off or cancel it.</div></div>
+    </div>
+  </div>
+  <div class="foot"><span>HVRC Business App · First-time Setup (Staff)</span><span>7 / 10</span></div>
+</div>
+
+<!-- 8 leave before the app -->
+<div class="page">
+  <h3 style="margin-top:0">Enter paid leave you took before the app (this year)</h3>
+  <p>To count “5 days of paid leave a year” correctly, enter any paid leave you took this year before you started using the app, on the dates you took it.</p>
+  <div class="two" style="margin-top:8pt">
+    <div class="shot" style="width:166pt">
+      <div class="ph"><div class="in">
+        <div class="card" style="border-left:3pt solid #1570EF">
+          <div style="display:flex;justify-content:space-between"><b>📅 Add days off in bulk</b><span style="color:#1F5FAF;font-size:6pt">Cancel</span></div>
+          <div class="meta">Tap the days in the table below (tap again to unselect).</div>
+          <div style="display:flex;gap:3pt;margin:3pt 0"><span style="border:.7pt solid #D0D5DD;border-radius:4pt;padding:1pt 4pt;font-size:5.8pt;background:#fff">Select all weekends</span><span style="border:.7pt solid #D0D5DD;border-radius:4pt;padding:1pt 4pt;font-size:5.8pt;background:#fff">Clear selection</span></div>
+          <div class="seg hl"><span class="tag">3</span><span>Day off</span><span class="on">Paid leave</span></div>
+          <div class="seg"><span class="on">1 day</span><span>AM</span><span>PM</span></div>
+          <div class="meta" style="margin:2pt 0">☐ 🔒 Day off that absolutely cannot move</div>
+          <div class="f" style="font-size:6.2pt;color:#555">taken before the app</div>
+          <div class="meta" style="margin-top:3pt">Selected: <b style="color:#333">Jun 12</b> (1 day)</div>
+          <div class="btn hl"><span class="tag">4</span>選んだ 1日に 有休 を入れる</div>
+        </div>
+        <table>
+          <tr><th>Day</th><th>In</th><th>Out</th><th>Leave</th></tr>
+          <tr><td>☐ 11(Thu)</td><td>8:52</td><td>18:05</td><td></td></tr>
+          <tr style="background:#D1E9FF" class="hl"><td><span class="tag" style="left:-7pt;top:-3pt">2</span>☑ 12(Fri)</td><td></td><td></td><td></td></tr>
+          <tr style="color:#c00"><td>☐ 13(Sat)</td><td></td><td></td><td></td></tr>
+        </table>
+      </div></div>
+      <div class="cap">Attendance &amp; days off screen</div>
+    </div>
+    <div class="steps">
+      <div class="s"><div class="num">1</div><div><div class="h">Tap “📅 Add / cancel days off (select days in bulk)”</div><div class="d">On the Attendance &amp; days off screen from STEP ⑤</div></div></div>
+      <div class="s"><div class="num">2</div><div><div class="h">Go to the month with ◀ and tap the day you took off</div><div class="d">The day is ticked ☑. You can tick several days at once</div></div></div>
+      <div class="s"><div class="num">3</div><div><div class="h">Choose “Paid leave” <span class="jp">（有休）</span>, then “1 day”, or “AM” / “PM” for a half day</div><div class="d">A half day counts as 0.5 day</div></div></div>
+      <div class="s"><div class="num">4</div><div><div class="h">Tap the blue button at the bottom</div><div class="d">It reads “add paid leave to the selected days” <span class="jp">（選んだ ○日に 有休 を入れる）</span>. A memo (e.g. “taken before the app”) is optional. If you make a mistake, select the same day again and tap “Cancel the days off on the selected days”</div></div></div>
+    </div>
+  </div>
+  <div class="ok">✓ Future days off (day off / paid leave) are also entered by you, on this screen or from a day in the “Schedule” calendar (“Add day off”). Each month you can take as many days off as there are weekend days in that month.</div>
+  <div class="foot"><span>HVRC Business App · First-time Setup (Staff)</span><span>8 / 10</span></div>
+</div>
+
+<!-- 9 STEP 6 -->
+<div class="page">
+  <div class="bar org"><div class="st"><small>STEP</small><span>6</span></div><div><h2>Hire date &amp; paid leave (manager / admin)</h2><div class="sub">Once per staff member. My page → “Everyone's attendance &amp; days off” <span style="opacity:.8">（みんなの勤怠・休み）</span></div></div></div>
+  <p>Once the hire date is entered, paid leave is granted automatically by law (10 days after 6 months, then every year 11, 12, 14, 16, 18, 20 days; people working 4 days a week or less get proportionally fewer).</p>
+  <div class="two">
+    <div class="shot">
+      <div class="ph"><div class="in">
+        <div style="font-weight:700;font-size:7.4pt">Yamada's attendance &amp; days off</div>
+        <div class="meta" style="margin-bottom:4pt">◀ <b style="color:#333">Nov 2026</b> ▶</div>
+        <div class="hl" style="display:flex;gap:3pt;flex-wrap:wrap;margin-bottom:5pt"><span class="tag">1</span>
+          <span style="background:#1B2333;color:#fff;border-radius:4pt;padding:1.5pt 6pt;font-size:6.2pt">Yamada</span>
+          <span style="background:#fff;border:.7pt solid #D0D5DD;border-radius:4pt;padding:1.5pt 6pt;font-size:6.2pt">Tanaka</span>
+          <span style="background:#fff;border:.7pt solid #D0D5DD;border-radius:4pt;padding:1.5pt 6pt;font-size:6.2pt">Sato</span>
+          <span style="background:#fff;border:.7pt solid #D0D5DD;border-radius:4pt;padding:1.5pt 6pt;font-size:6.2pt">Suzuki</span></div>
+        <div class="tiles" style="margin-bottom:0">
+          <div class="tile"><div class="v">4<small> / 9 days</small></div><div class="k">Day off</div></div>
+          <div class="tile"><div class="v">14<small> days</small></div><div class="k">Paid leave left</div></div>
+        </div>
+      </div></div>
+      <div class="cap">Everyone's attendance &amp; days off (manager / admin screen)</div>
+    </div>
+    <div class="steps">
+      <div class="s"><div class="num">1</div><div><div class="h">Tap the name of the staff member at the top</div><div class="d">You can also tap a name in the “Everyone's days off” table further down</div></div></div>
+    </div>
+  </div>
+  <div class="two" style="margin-top:12pt">
+    <div class="shot">
+      <div class="ph"><div class="in">
+        <div style="font-weight:700;font-size:6.8pt">Hire date &amp; automatic paid leave (Yamada)</div>
+        <div class="meta" style="font-size:5.4pt;line-height:1.35;margin:2pt 0">With the hire date, paid leave is granted by law (10 days after 6 months, then every year 11, 12, 14, 16, 18, 20 days…). Grants expire after 2 years; the oldest is used first.</div>
+        <div class="lab">Hire date</div><div class="f hl"><span class="tag">2</span>2023/04/01</div>
+        <div class="lab">Scheduled working days per week</div><div class="f hl"><span class="tag">3</span>5+ days a week (or 30+ hours a week) ▾</div>
+        <div class="lab">Paid leave left as of today (days, if known)</div><div class="f hl"><span class="tag">4</span>14</div>
+        <div class="btn sub hl" style="margin-top:8pt"><span class="tag">5</span>Save hire date and create grants</div>
+        <div style="font-weight:700;font-size:6.8pt;margin-top:8pt">Grant paid leave (Yamada, manual)</div>
+        <div class="meta" style="font-size:5.4pt">Used to add grants besides the automatic ones…</div>
+      </div></div>
+      <div class="cap">Lower on the same screen: “Hire date &amp; automatic paid leave”</div>
+    </div>
+    <div class="steps">
+      <div class="s"><div class="num">2</div><div class="h">Hire date</div></div>
+      <div class="s"><div class="num">3</div><div><div class="h">Scheduled working days per week</div><div class="d">Full-time staff are usually “5+ days a week (or 30+ hours a week)”. For part-time staff, the number of days per week</div></div></div>
+      <div class="s"><div class="num">4</div><div><div class="h">Paid leave left as of today (if known)</div><div class="d">The balance from the payroll software or your current ledger. A half day is 0.5. If entered, leave used before the app is adjusted automatically. If unknown, leave it blank</div></div></div>
+      <div class="s"><div class="num">5</div><div><div class="h">Tap “Save hire date and create grants”</div><div class="d">Check that “Paid leave left” and “Paid leave details” above have changed</div></div></div>
+    </div>
+  </div>
+  <div class="info"><div class="t">Good to know</div>
+    · When a grant date comes, the grant is added automatically the next time the days-off screen is opened.<br>
+    · The 80% attendance condition is not checked. For anyone who doesn't meet it, correct it in “Grant paid leave (…, manual)” below by entering a negative number of days.<br>
+    · To change only the hire date, tap the button with 4 left blank (the earlier balance stays as it is).<br>
+    · Registering staff, reissuing passwords and unlocking are done from the spreadsheet menu “HVRC管理” (HVRC admin).
+  </div>
+  <div class="foot"><span>HVRC Business App · First-time Setup (Staff)</span><span>9 / 10</span></div>
+</div>
+
+<!-- 10 troubleshooting -->
+<div class="page">
+  <div class="bar plain"><h2>Troubleshooting</h2></div>
+  <table class="tb" style="font-size:8.4pt">
+    <tr><th style="width:36%">Problem</th><th style="width:auto">What to do</th></tr>
+    <tr><td>Forgot your password</td><td>Ask the administrator to reissue it → log in with the new first password, then change it again in STEP ③</td></tr>
+    <tr><td>“Wrong ID or password”</td><td>Check your ID and password and enter them again (5 mistakes = lock)</td></tr>
+    <tr><td>“…until then you can't log in”</td><td>5 mistakes = locked for 15 minutes. Wait until that time, or ask the administrator to unlock you</td></tr>
+    <tr><td>“Your login expired”</td><td>This happens 6 hours after your last action. Log in again</td></tr>
+    <tr><td>Asked to log in every time (iPhone)</td><td>If “Prevent Cross-Site Tracking” is on in Safari settings, the login may not be remembered. The app still works as is</td></tr>
+    <tr><td>The notification section says “On iPhone, set this up from the app added with Safari's ‘Add to Home Screen’…”</td><td>You are on the Safari page. Add the app to the home screen in STEP ①, open it from there and set it up</td></tr>
+    <tr><td>Notifications don't arrive</td><td>On My page, check it says “This device receives notifications” → “Send test notification”. If it asks you to, tap “Register again”. Check iPhone “Settings” → “Notifications” → “HVRC業務” is allowed. Turn off Do Not Disturb / Focus</td></tr>
+    <tr><td>Changed phones</td><td>Do STEP ① ② ④ again (your password stays the same)</td></tr>
+    <tr><td>Paid leave balance is wrong / 0</td><td>Tell a store manager / administrator (STEP ⑥)</td></tr>
+    <tr><td>Red “The screen is an old version” at the top</td><td>Close the app (swipe it up and away) and open it again</td></tr>
+    <tr><td>“Connection failed”</td><td>Check your signal / Wi-Fi and try again. If it continues, tell the administrator</td></tr>
+    <tr><td>Some words are still in Japanese</td><td>Words not in the app's dictionary yet stay in Japanese. Tell the administrator which words, and they can be added</td></tr>
+    <tr><td>Want to go back to Japanese</td><td>Tap 🌐 in the black bar at the top (or “日本語” on the login screen)</td></tr>
+  </table>
+  <p style="font-size:8.4pt;margin-top:8pt">For how to use the app (repair checklist, stock, petty cash, etc.), see the separate “HVRC Business App Manual” (My page → 📘 Manuals (PDF)).</p>
+  <div class="foot"><span>HVRC Business App · First-time Setup (Staff)</span><span>10 / 10</span></div>
+</div>
+</body></html>
