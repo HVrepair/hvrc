@@ -474,7 +474,7 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-07b';
+  var SCREEN_VERSION = '2026-12-07c';
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
   var IN_GAS = !!(window.google && google.script && google.script.run);
@@ -2309,6 +2309,31 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
       return '<div class="h2">' + title + '</div>' + (many.length ? '<table class="t">' + head + many.map(qrow).join('') + '</table>' : '') +
         (few.length ? '<details style="margin-top:6px"><summary class="note">' + Q.few + '件より少ないもの ' + few.length + '行（まだ判断できない）を見る</summary><table class="t">' + head + few.map(qrow).join('') + '</table></details>' : '');
     };
+    // 再修理率（12/07c〜）：年度・修理した月・月（季節）・車種×保証プラン・モジュールの組み合わせ
+    if (Q.rr) {
+      var rrHead = function (k) { return '<tr><th>' + k + '</th><th style="text-align:right">修理</th><th style="text-align:right">再修理<br>になった</th><th style="text-align:right">率</th><th style="text-align:right">再修理<br>まで</th><th style="text-align:right">経過</th></tr>'; };
+      var rrRow = function (x, label) {
+        return '<tr' + (x.few ? ' style="opacity:.55"' : '') + '><td>' + esc(label || x.k) + '</td><td class="n">' + x.n + '</td><td class="n">' + x.re + (x.times > x.re ? '<br><small>' + x.times + '回</small>' : '') + '</td>' +
+          '<td class="n"' + (!x.few && x.rate >= 10 ? ' style="color:#B42318;font-weight:700"' : '') + '>' + x.rate + '%</td><td class="n">' + (x.days === null ? '―' : x.days + '日') + '</td><td class="n">' + x.age + '日</td></tr>';
+      };
+      var rrTable = function (title, list, head, label, note) {
+        if (!list || !list.length) return '';
+        var many = list.filter(function (x) { return !x.few; }), few = list.filter(function (x) { return x.few; });
+        var keepOrder = !!label; // 年度・月はそのままの順（少ない月もうすく出す）
+        return '<div class="h2">' + title + '</div>' + (note ? '<div class="note">' + note + '</div>' : '') +
+          (keepOrder ? '<table class="t tight">' + rrHead(head) + list.map(function (x) { return rrRow(x, label(x)); }).join('') + '</table>'
+            : (many.length ? '<table class="t tight">' + rrHead(head) + many.map(function (x) { return rrRow(x); }).join('') + '</table>' : '<div class="empty">' + Q.few + '件以上の組み合わせは、まだありません</div>') +
+              (few.length ? '<details style="margin-top:6px"><summary class="note">' + Q.few + '件より少ないもの ' + few.length + '行を見る</summary><table class="t">' + rrHead(head) + few.map(function (x) { return rrRow(x); }).join('') + '</table></details>' : ''));
+      };
+      html += '<div class="note">再修理率＝修理のうち、あとで再修理になった修理の割合（2回再修理になっても1件）。「再修理まで」＝修理から最初の再修理までの平均日数、「経過」＝修理してからの平均日数（短いと、これから再修理になる分が入っていないので低く出ます）。' +
+        (Q.rr.unknownParent ? '元の修理がわからない再修理 ' + Q.rr.unknownParent + '件は入っていません。' : '') + '</div>';
+      html += rrTable('年度ごとの再修理率', Q.rr.year, '年度', function (x) { return x.k + '年度'; });
+      html += rrTable('修理した月ごとの再修理率（直近24か月）', Q.rr.month, '修理した月', function (x) { return x.k.replace('-', '/'); }, 'その月に修理したもののうち、あとで再修理になった割合（再修理をした月ではなく、元の修理の月）');
+      html += rrTable('月ごと（全部の年をまとめて）', Q.rr.season, '月', function (x) { return x.k + '月'; }, '季節で再修理の出やすさがちがうかを見るため。どの年も、その月に修理した分');
+      html += rrTable('車種 × 保証プランの組み合わせ', Q.rr.plan, '車種・プラン');
+      html += rrTable('モジュールの組み合わせ（種類＋数値）', Q.rr.combo, '種類・数値', null, 'その修理で使ったモジュールの種類と、数値のいちばん下〜いちばん上。アプリの記録か受注シートのバッテリー内容がある修理だけ');
+      html += '<div class="h2" style="margin-top:18px">使ったモジュールごと</div>';
+    }
     html += qt('仕入先', Q.sup) + qt('検査の数値', Q.range) + qt('種類', Q.type) + qt('棚・ランク', Q.rank) + qt('購入／修理の戻り', Q.src);
     if (Q.re.length) html += '<div class="h2">再修理になった修理（新しい順）</div>' + Q.re.map(function (x) {
       return '<div class="card"><div class="row1"><span class="no">' + esc(x.no) + '（元 ' + esc(x.parent || '不明') + '）</span><span class="date">' + esc(x.date) + (x.days !== null && x.days !== undefined ? '・' + x.days + '日後' : '') + '</span></div>' +
@@ -2844,7 +2869,35 @@ window.HV_EN = {"HVRC業務": "HVRC Work", "名前": "Name", "ログイン": "Lo
   }
   function renderPlan() {
     var d = plData;
-    var html = d.advice.map(function (a) { return '<div class="advice ' + esc(a.level) + '">' + esc(a.text) + '</div>'; }).join('');
+    var html = '';
+    // 受注に足りない分のための順番（12/07c〜）
+    var J = d.jobs;
+    if (J && !J.error) {
+      html += '<div class="h2">受注に足りない分 ― 先にばらすユニット</div>';
+      html += '<div class="note">30日以内の受注 ' + J.checked + '件を修理日の早い順に見て、今の棚で組めるもの ' + J.covered + '件・足りないもの ' + J.jobs.length + '件（' + esc(J.at) + '）。' +
+        '足りない受注には、その保証に使える本数がいちばん多く見込めるユニットを選んでいます（見込み＝本数 × これまでの検査で使えた割合。2年保証＝2年の本数、1年保証＝2年＋1年、半年保証＝半年）。' +
+        '充電を始める時刻までに検査が終わるものだけ。数値の目安・ランクのそろい方は、検査してみないとわかりません</div>';
+      if (J.order.length) {
+        html += '<div class="card" style="border-color:#F79009;background:#FFFAEB"><b>この順にばらす</b>' + J.order.map(function (p, i) {
+          return '<div class="sgl" style="margin-top:6px"><b>' + (i + 1) + '. ' + esc(p.unitNo) + '</b>　' + esc([p.gen, p.kind, p.party, p.model].filter(Boolean).join('・')) +
+            '<div class="meta">' + esc(p.forNo) + ' 用・見込み <b>' + p.exp + '本</b>（' + p.n + '本 × ' + p.ratePct + '%：' + esc(p.basis) + '）</div>' +
+            '<div class="meta"' + (p.startNow ? ' style="color:#B42318;font-weight:700"' : '') + '>' + (p.started ? '予備充放電中 → ' + esc(p.inspBy) + ' ごろ検査' : (p.state === '計測待ち' ? '解体＋予備充放電（' : '予備充放電（') + esc(p.preKind) + '）を ' + esc(p.startBy) + ' までに始める' + (p.startNow ? '（今すぐ）' : '')) +
+            (p.g3late ? '・G2 でそろわないときの G3' : '') + '</div></div>';
+        }).join('') + '</div>';
+      }
+      html += J.jobs.map(function (j) {
+        return '<div class="card"><div class="row1"><a class="no" href="#/order/' + encodeURIComponent(j.key) + '">' + esc(j.no) + '</a><span class="date">' + esc(j.date) + '</span></div>' +
+          '<div class="meta">' + esc([j.model, j.grade, j.w + '保証'].join('・')) + '・使える種類 ' + esc(j.types.join('・')) + '</div>' +
+          '<div class="meta">いる ' + (j.need - j.have) + '本' + (j.have ? '（もう ' + j.have + '本 充電）' : '') + '・棚でそろうのは ' + (j.inShelf ? esc(j.inShelfLabel) + ' の ' + j.inShelf + '本' : 'なし') + ' → <b>あと ' + j.short + '本</b></div>' +
+          '<div class="meta"' + (j.ok ? '' : ' style="color:#B42318;font-weight:700"') + '>' + (j.picks.length ? 'ばらす：' + j.picks.map(function (p) { return p.unitNo + '（見込み ' + p.exp + '本）'; }).join('・') + '　合計の見込み ' + j.exp + '本' : 'ばらして間に合うユニットがありません') +
+          (j.ok ? '' : '（足りない見込み。新品・G3・保証プランの相談も）') + '</div>' +
+          '<div class="meta">充電を始める時刻：' + esc(j.deadline) + (j.passed ? '（もう過ぎています）' : '') + '</div>' +
+          (j.late.length ? '<div class="meta">間に合わないユニット：' + esc(j.late.map(function (x) { return x.unitNo + '（' + x.inspBy + ' 検査・見込み ' + x.exp + '本）'; }).join('・')) + '</div>' : '') + '</div>';
+      }).join('');
+      if (!J.jobs.length) html += '<div class="advice ok">30日以内の受注は、今の棚で組めます</div>';
+    } else if (J && J.error) html += '<div class="note">受注に足りない分の計算ができませんでした：' + esc(J.error) + '</div>';
+    html += '<div class="h2">種類ごとの見通し</div>';
+    html += d.advice.map(function (a) { return '<div class="advice ' + esc(a.level) + '">' + esc(a.text) + '</div>'; }).join('');
     html += '<div class="h2">種類ごとの棚と、使うはやさ</div><table class="t"><tr><th>種類</th><th style="text-align:right">使用可能</th><th style="text-align:right">半年</th><th style="text-align:right">60日で<br>使用</th><th style="text-align:right">あと</th><th style="text-align:right">ユニ<br>ット</th></tr>' +
       d.order.map(function (g) {
         var t = d.types.filter(function (x) { return x.type === g; })[0];
