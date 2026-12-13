@@ -480,7 +480,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-12a';
+  var SCREEN_VERSION = '2026-12-13a';
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
   var IN_GAS = !!(window.google && google.script && google.script.run);
@@ -2848,7 +2848,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     '出品待ち': 'PC が次の回（平日 9:00・13:00・17:00）に出します',
     '処理中': 'PC が出しているところです',
     '確認待ち': 'ストアクリエイターProで見て「反映」を押してください（試運転中）',
-    '出品中': 'お店に出ています。出品から7日ごとに1,000円下がります（25,000円で止まります）',
+    '出品中': 'お店に出ています。出品から7日ごとに税別1,000円下がります（税込25,000円＝税別22,728円で止まります）',
     '売約済み': '売れました。「ジャンク売却」に記録しました',
     '取り下げ': 'この表では止めました。お店に出ていた物は、ストアクリエイターProで非公開か削除にしてください',
     'エラー': 'エラーの内容を見て、直してから押してください'
@@ -2874,13 +2874,13 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       '<div class="tile"><div class="v">' + mid + '<small>台</small></div><div class="k">出品の途中</div></div>' +
       '<div class="tile"><div class="v"' + (d.errors ? ' style="color:#B42318"' : '') + '>' + (d.errors || 0) + '<small>件</small></div><div class="k">エラー</div></div></div>';
     html += '<button type="button" class="btn" data-yhnew="1" style="margin:8px 0">＋ 新しく出品する</button>';
-    html += '<div class="note">写真と車名・価格を入れて［出品する］を押すと、PC が平日 9:00・13:00・17:00 に Yahoo!ショッピング（ヤフオクにも）に出します。値段は出品から7日ごとに1,000円下がり、25,000円で止まります。</div>';
+    html += '<div class="note">写真と車名・価格を入れて［出品する］を押すと、PC が平日 9:00・13:00・17:00 に Yahoo!ショッピング（ヤフオクにも）に出します。値段（税別）は出品から7日ごとに1,000円下がり、税込25,000円（税別22,728円）で止まります。</div>';
     var L = d.list || [];
     html += L.length ? L.map(function (x) {
       return '<a class="card" href="#/yahoo/' + encodeURIComponent(x.no) + '" style="display:block;text-decoration:none;color:inherit' + (x.state === 'エラー' ? ';border-color:#FDA29B;background:#FEF3F2' : '') + '">' +
         '<div class="row1"><span class="no">' + esc(x.no) + '</span><span class="date">' + yhPill(x.state) + '</span></div>' +
         '<div>' + esc([x.car, x.model].filter(Boolean).join('　') || '（車名はまだ）') + '</div>' +
-        '<div class="meta">今の価格 ' + yhYen(x.priceNow || x.priceFirst) + (x.nextDown ? '・次の値下げ ' + esc(x.nextDown) : '') + (x.listed ? '・出品日 ' + esc(x.listed) : '') +
+        '<div class="meta">今の価格（税別） ' + yhYen(x.priceNow || x.priceFirst) + (x.nextDown ? '・次の値下げ ' + esc(x.nextDown) : '') + (x.listed ? '・出品日 ' + esc(x.listed) : '') +
         '・写真 全体' + (x.photos['全体'] || 0) + '／ラベル' + (x.photos['ラベル'] || 0) + '</div>' +
         (x.error ? '<div class="meta" style="color:#B42318">⚠ ' + esc(x.error) + '</div>' : '') +
         (x.sold ? '<div class="meta">売約 ' + esc(x.sold) + (x.soldPrice ? '・' + yhYen(x.soldPrice) : '') + '</div>' : '') + '</a>';
@@ -2918,8 +2918,8 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     html += '<div class="lbl2">バッテリー型式（ラベルの写真のとおり）</div><input class="f" id="yhBat" value="' + esc(x.battery) + '" placeholder="例 G9280-47120"' + dis + '>';
     html += '<div class="two"><div><div class="lbl2">重量（kg）</div><input class="f" id="yhW" type="number" inputmode="numeric" value="' + esc(x.weight) + '"' + dis + '></div>' +
       '<div><div class="lbl2">モジュール本数</div><input class="f" id="yhMod" type="number" inputmode="numeric" value="' + esc(x.modules) + '"' + dis + '></div></div>';
-    html += '<div class="lbl2">最初の価格（税込・送料込み）</div><input class="f" id="yhPrice" type="number" inputmode="numeric" value="' + esc(x.priceFirst) + '" placeholder="例 45000"' + dis + '>';
-    if (x.priceNow && x.priceNow !== x.priceFirst) html += '<div class="meta">今の価格 ' + yhYen(x.priceNow) + (x.nextDown ? '・次の値下げ ' + esc(x.nextDown) : '') + '</div>';
+    html += '<div class="lbl2">最初の価格（税別・送料込み）</div><input class="f" id="yhPrice" type="number" inputmode="numeric" value="' + esc(x.priceFirst) + '" placeholder="例 40000（税別）"' + dis + '>';
+    if (x.priceNow && x.priceNow !== x.priceFirst) html += '<div class="meta">今の価格（税別） ' + yhYen(x.priceNow) + (x.nextDown ? '・次の値下げ ' + esc(x.nextDown) : '') + '</div>';
     html += '<div class="lbl2">備考</div><input class="f" id="yhMemo" value="' + esc(x.memo) + '"' + dis + '>';
     if (ed) html += '<button type="button" class="btn sub" data-yhsave="1" style="margin-top:8px">保存</button>';
     html += '<div id="yhPhWrap">' + yhPhotoBlock(x, ed) + '</div>';
