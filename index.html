@@ -480,7 +480,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-09a';
+  var SCREEN_VERSION = '2026-12-12a';
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
   var IN_GAS = !!(window.google && google.script && google.script.run);
@@ -1225,6 +1225,8 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     else if (h === '#/inv/impr') openImpResearch(); // インピーダンスと修理の結果（11/30b〜）
     else if (h.indexOf('#/inv/impr/') === 0) openImpRepair(decodeURIComponent(h.slice(11)));
     else if (h.indexOf('#/inv/impb/') === 0) openImpBatch(decodeURIComponent(h.slice(11)));
+    else if (h === '#/yahoo') openYahoo(); // ヤフー出品（12/12a〜）
+    else if (h.indexOf('#/yahoo/') === 0) openYahooItem(decodeURIComponent(h.slice(8)));
     else if (h === '#/tags') openTags();
     else if (h === '#/can') { location.replace('#/new'); return; } // 11/26〜：「受けられるか調べる」はやめた（新しい受注の登録のカレンダーで見る）
     else if (h === '#/inv/plan') openPlan();
@@ -2832,6 +2834,235 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     return { date: keep.date || buyToday(), buyer: buyer, pay: keep.pay || (/ヤフオク/.test(buyer) ? '振込' : '現金'), memo: '', src: keep.src || '再販用ユニット',
       lines: d.kinds.map(function (k) { return { kind: k.name, per: k.per, qty: '', price: '', total: '', touched: false }; }) };
   }
+  // ============================================================
+  // ヤフー出品（12/12a〜）：新しく組んだ再販用ユニットを Yahoo!ショッピング（ヤフオク併売）に出す
+  //   一覧 #/yahoo ・ 1件 #/yahoo/BE0001。サーバーは Apps Script の「ヤフー出品.gs」
+  //   出品は HVrepair の PC が平日 9:00・13:00・17:00 に行う。写真は1枚ずつ順に送る（同じ uid の送り直しは二重にならない）
+  // ============================================================
+  var YH = { list: null, cars: null, item: null, kind: '全体', q: [], busy: false, stuck: '', thumbs: {} };
+  try { YH.kind = localStorage.getItem('hv_yh_kind') || '全体'; } catch (e) { /* なくても動く */ }
+  var YH_EDIT = ['準備中', 'エラー'];
+  var YH_COLOR = { '準備中': '#667085', '出品待ち': '#B54708', '処理中': '#B54708', '確認待ち': '#7A5AF8', '出品中': '#067647', '売約済み': '#344054', '取り下げ': '#98A2B3', 'エラー': '#B42318' };
+  var YH_HELP = {
+    '準備中': '写真・車名・価格を入れて［出品する］を押してください',
+    '出品待ち': 'PC が次の回（平日 9:00・13:00・17:00）に出します',
+    '処理中': 'PC が出しているところです',
+    '確認待ち': 'ストアクリエイターProで見て「反映」を押してください（試運転中）',
+    '出品中': 'お店に出ています。出品から7日ごとに1,000円下がります（25,000円で止まります）',
+    '売約済み': '売れました。「ジャンク売却」に記録しました',
+    '取り下げ': 'この表では止めました。お店に出ていた物は、ストアクリエイターProで非公開か削除にしてください',
+    'エラー': 'エラーの内容を見て、直してから押してください'
+  };
+  function yhPill(s) { return '<span style="display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;color:#fff;background:' + (YH_COLOR[s] || '#667085') + '">' + esc(s) + '</span>'; }
+  function yhYen(n) { return n ? Number(n).toLocaleString() + '円' : '-'; }
+  function yhHashNo() { var m = /^#\/yahoo\/(.+)$/.exec(location.hash || ''); return m ? decodeURIComponent(m[1]) : ''; }
+  function yhCanEdit(x) { return !!x && YH_EDIT.indexOf(x.state) >= 0; }
+
+  // ---- 一覧 ----
+  function openYahoo() {
+    setNav('#/inv', '#/inv');
+    $('title').textContent = 'ヤフー出品';
+    if (YH.list) renderYahoo(); else loading(true);
+    call('yahooList').then(function (d) { YH.list = d; if (location.hash === '#/yahoo') renderYahoo(); })
+      .catch(function (e) { toast(e.message); }).then(function () { loading(false); });
+  }
+  function renderYahoo() {
+    var d = YH.list, c = d.count || {};
+    var mid = (c['出品待ち'] || 0) + (c['処理中'] || 0) + (c['確認待ち'] || 0);
+    var html = '<div class="tiles">' +
+      '<div class="tile"><div class="v">' + (d.live || 0) + '<small>台</small></div><div class="k">出品中</div></div>' +
+      '<div class="tile"><div class="v">' + mid + '<small>台</small></div><div class="k">出品の途中</div></div>' +
+      '<div class="tile"><div class="v"' + (d.errors ? ' style="color:#B42318"' : '') + '>' + (d.errors || 0) + '<small>件</small></div><div class="k">エラー</div></div></div>';
+    html += '<button type="button" class="btn" data-yhnew="1" style="margin:8px 0">＋ 新しく出品する</button>';
+    html += '<div class="note">写真と車名・価格を入れて［出品する］を押すと、PC が平日 9:00・13:00・17:00 に Yahoo!ショッピング（ヤフオクにも）に出します。値段は出品から7日ごとに1,000円下がり、25,000円で止まります。</div>';
+    var L = d.list || [];
+    html += L.length ? L.map(function (x) {
+      return '<a class="card" href="#/yahoo/' + encodeURIComponent(x.no) + '" style="display:block;text-decoration:none;color:inherit' + (x.state === 'エラー' ? ';border-color:#FDA29B;background:#FEF3F2' : '') + '">' +
+        '<div class="row1"><span class="no">' + esc(x.no) + '</span><span class="date">' + yhPill(x.state) + '</span></div>' +
+        '<div>' + esc([x.car, x.model].filter(Boolean).join('　') || '（車名はまだ）') + '</div>' +
+        '<div class="meta">今の価格 ' + yhYen(x.priceNow || x.priceFirst) + (x.nextDown ? '・次の値下げ ' + esc(x.nextDown) : '') + (x.listed ? '・出品日 ' + esc(x.listed) : '') +
+        '・写真 全体' + (x.photos['全体'] || 0) + '／ラベル' + (x.photos['ラベル'] || 0) + '</div>' +
+        (x.error ? '<div class="meta" style="color:#B42318">⚠ ' + esc(x.error) + '</div>' : '') +
+        (x.sold ? '<div class="meta">売約 ' + esc(x.sold) + (x.soldPrice ? '・' + yhYen(x.soldPrice) : '') + '</div>' : '') + '</a>';
+    }).join('') : '<div class="empty">まだありません。「＋ 新しく出品する」から始めます</div>';
+    $('main').innerHTML = html;
+  }
+
+  // ---- 1件 ----
+  function openYahooItem(no) {
+    setNav('#/inv', '#/yahoo');
+    $('title').textContent = 'ヤフー出品 ' + no;
+    loading(true);
+    var p1 = YH.cars ? Promise.resolve() : call('yahooCars').then(function (d) { YH.cars = d.cars || []; });
+    var p2 = call('yahooList').then(function (d) { YH.list = d; YH.item = (d.list || []).filter(function (x) { return x.no === no; })[0] || null; });
+    Promise.all([p1, p2]).then(function () {
+      if (yhHashNo() !== no) return;
+      if (!YH.item) { $('main').innerHTML = '<div class="empty">' + esc(no) + ' が見つかりません</div>'; return; }
+      renderYahooItem();
+    }).catch(function (e) { toast(e.message); }).then(function () { loading(false); });
+  }
+  function renderYahooItem() {
+    var x = YH.item, ed = yhCanEdit(x), dis = ed ? '' : ' disabled', cars = YH.cars || [];
+    var html = '<div class="card"><div class="row1"><span class="no">' + esc(x.no) + '</span><span class="date">' + yhPill(x.state) + '</span></div>' +
+      '<div class="meta">' + esc(YH_HELP[x.state] || '') + '</div>' +
+      (x.error ? '<div class="warnbox">⚠ ' + esc(x.error) + '</div>' : '') +
+      (x.result ? '<div class="meta">PC の最後の処理：' + esc(x.last) + ' ' + esc(x.result) + '</div>' : '') +
+      (x.sold ? '<div class="meta">売約 ' + esc(x.sold) + (x.soldPlace ? '・' + esc(x.soldPlace) : '') + (x.soldPrice ? '・' + yhYen(x.soldPrice) : '') + '</div>' : '') + '</div>';
+    html += '<div class="lbl2">商品名（この形でお店に出ます）</div><div class="meta" id="yhName" style="background:#F2F4F7;border-radius:8px;padding:8px">' +
+      esc(x.name || '（車名・車両型式・バッテリー型式を入れると出ます）') + '</div>';
+    html += '<div class="lbl2">車名を選ぶ（型式・重量・本数が入ります）</div><select class="f" id="yhCar"' + dis + '><option value="">選んでください</option>' +
+      cars.map(function (c, i) { return '<option value="' + i + '"' + (c.car === x.car && c.model === x.model ? ' selected' : '') + '>' + esc(c.car + '（' + c.model + '）') + '</option>'; }).join('') + '</select>';
+    if (!cars.length) html += '<div class="note">車名の一覧がありません。管理者が「車種」シートの「ヤフー出品に出す」に「はい」を入れてください（下の欄に手で入れても出品できます）</div>';
+    html += '<div class="two"><div><div class="lbl2">車名（商品名に入る）</div><input class="f" id="yhCarName" value="' + esc(x.car) + '"' + dis + '></div>' +
+      '<div><div class="lbl2">車両型式</div><input class="f" id="yhModel" value="' + esc(x.model) + '"' + dis + '></div></div>';
+    html += '<div class="lbl2">バッテリー型式（ラベルの写真のとおり）</div><input class="f" id="yhBat" value="' + esc(x.battery) + '" placeholder="例 G9280-47120"' + dis + '>';
+    html += '<div class="two"><div><div class="lbl2">重量（kg）</div><input class="f" id="yhW" type="number" inputmode="numeric" value="' + esc(x.weight) + '"' + dis + '></div>' +
+      '<div><div class="lbl2">モジュール本数</div><input class="f" id="yhMod" type="number" inputmode="numeric" value="' + esc(x.modules) + '"' + dis + '></div></div>';
+    html += '<div class="lbl2">最初の価格（税込・送料込み）</div><input class="f" id="yhPrice" type="number" inputmode="numeric" value="' + esc(x.priceFirst) + '" placeholder="例 45000"' + dis + '>';
+    if (x.priceNow && x.priceNow !== x.priceFirst) html += '<div class="meta">今の価格 ' + yhYen(x.priceNow) + (x.nextDown ? '・次の値下げ ' + esc(x.nextDown) : '') + '</div>';
+    html += '<div class="lbl2">備考</div><input class="f" id="yhMemo" value="' + esc(x.memo) + '"' + dis + '>';
+    if (ed) html += '<button type="button" class="btn sub" data-yhsave="1" style="margin-top:8px">保存</button>';
+    html += '<div id="yhPhWrap">' + yhPhotoBlock(x, ed) + '</div>';
+    var listed = !!x.listed;
+    if (x.state === '準備中' || (x.state === 'エラー' && !listed)) html += '<button type="button" class="btn" data-yhsubmit="1" style="margin-top:12px">出品する</button>';
+    if (x.state === 'エラー' && listed) html += '<button type="button" class="btn" data-yhretry="1" style="margin-top:12px">やり直す</button>';
+    if (x.state !== '売約済み' && x.state !== '取り下げ') html += '<button type="button" class="btn sub" data-yhwithdraw="1" style="margin-top:8px;color:#B42318">取り下げ</button>';
+    $('main').innerHTML = html;
+  }
+
+  // ---- 写真 ----
+  function yhFile(no, kind, i) { return no + '_' + kind + '_' + ('0' + i).slice(-2) + '.jpg'; }
+  function yhPhotoBlock(x, ed) {
+    var p = x.photos || {};
+    var h = '<div class="h2">写真（全体 ' + (p['全体'] || 0) + '枚・ラベル ' + (p['ラベル'] || 0) + '枚）</div>';
+    if (ed) {
+      h += '<div class="note">先に「全体」か「ラベル」を選んでから撮ります。1枚目の「全体」が、お店のいちばん目の写真になります。「全体」は背景を自動で消して色をぬります。ラベルはそのままです</div>';
+      h += '<div class="two" style="margin:6px 0">' + ['全体', 'ラベル'].map(function (k) {
+        return '<button type="button" class="btn' + (YH.kind === k ? '' : ' sub') + '" data-yhkind="' + k + '" style="font-size:18px;padding:14px 0;margin:0">' + (YH.kind === k ? '✓ ' : '') + k + '</button>';
+      }).join('') + '</div>';
+      h += '<label class="btn" style="display:block;text-align:center;margin:8px 0;cursor:pointer">📷「' + esc(YH.kind) + '」の写真を撮る・選ぶ（何枚でも）<input type="file" accept="image/*" multiple data-yhfile="1" style="display:none"></label>';
+    }
+    h += '<div id="yhProg">' + yhProgHtml() + '</div>';
+    var fs = [];
+    ['全体', 'ラベル'].forEach(function (k) { for (var i = 1; i <= (p[k] || 0); i++) fs.push(yhFile(x.no, k, i)); });
+    if (!fs.length) return h + '<div class="empty">まだ写真がありません</div>';
+    h += '<div style="display:flex;flex-wrap:wrap;gap:6px">' + fs.map(function (f) {
+      var t = YH.thumbs[f];
+      return '<div style="width:31%;text-align:center"><div style="aspect-ratio:1;background:#F2F4F7;border-radius:6px;overflow:hidden;display:flex;align-items:center;justify-content:center">' +
+        (t ? '<img src="' + t + '" style="width:100%;height:100%;object-fit:cover">' : '<span class="meta">📷</span>') + '</div>' +
+        '<div class="meta" style="font-size:11px;word-break:break-all">' + esc(f.replace(x.no + '_', '')) + '</div>' +
+        (ed ? '<button type="button" class="btn sub" data-yhdel="' + esc(f) + '" style="padding:2px 0;font-size:12px;margin:0">消す</button>' : '') + '</div>';
+    }).join('') + '</div>';
+    return h + '<div class="meta">写真の中身は、この端末でいま撮った分だけ出ます（ほかの端末や前に撮った分は📷）</div>';
+  }
+  function yhPhotoUi() { var w = $('yhPhWrap'); if (w && YH.item) w.innerHTML = yhPhotoBlock(YH.item, yhCanEdit(YH.item)); }
+  function yhProgHtml() {
+    var n = YH.q.length;
+    if (!n && !YH.busy) return '';
+    if (YH.stuck) return '<div class="warnbox">⚠ 送れていない写真 ' + n + '枚：' + esc(YH.stuck) +
+      '<div class="two" style="margin-top:6px"><button type="button" class="btn" data-yhqretry="1">もう一度送る</button><button type="button" class="btn sub" data-yhqdrop="1">送らずに消す</button></div>' +
+      '<div class="meta">アプリを閉じると、送れていない写真は消えます</div></div>';
+    return '<div class="meta" style="margin:6px 0"><b>📤 送っています… あと ' + n + '枚</b>（終わるまでアプリを閉じないでください）</div>';
+  }
+  function yhProgUi() { var p = $('yhProg'); if (p) p.innerHTML = yhProgHtml(); }
+  function yhAddFiles(files) {
+    var no = YH.item.no, kind = YH.kind, chain = Promise.resolve(), i = 0;
+    files.forEach(function (f) {
+      chain = chain.then(function () {
+        var p = $('yhProg'); if (p) p.innerHTML = '<div class="meta">写真を小さくしています… ' + (++i) + ' / ' + files.length + '</div>';
+        return photoShrink(f).then(function (data) {
+          YH.q.push({ no: no, kind: kind, data: data, uid: 'yh' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 9), tries: 0 });
+        }).catch(function (er) { toast(er.message); });
+      });
+    });
+    return chain.then(function () { YH.stuck = ''; yhProgUi(); yhRun(); });
+  }
+  function yhRun() {
+    if (YH.busy || YH.stuck) return;
+    var it = YH.q[0];
+    if (!it) return;
+    YH.busy = true; yhProgUi();
+    call('yahooPhotoUpload', { no: it.no, kind: it.kind, data: it.data, uid: it.uid }).then(function (r) {
+      YH.q.shift(); YH.busy = false;
+      if (r && r.file) YH.thumbs[r.file] = it.data;
+      if (YH.item && YH.item.no === it.no && r && r.photos) YH.item.photos = r.photos;
+      if (yhHashNo() === it.no) yhPhotoUi();
+      if (!YH.q.length) okToast('写真を入れました');
+      yhRun();
+    }).catch(function (er) {
+      YH.busy = false; it.tries = (it.tries || 0) + 1;
+      var perm = /のあいだは|枚までです|種類|空です|大きすぎ|見つかりません|ログイン|つながっていません/.test(er.message);
+      if (!perm && it.tries < 3) { yhProgUi(); setTimeout(yhRun, 3000 * it.tries); return; } // 少し待って、同じ uid で送り直す
+      it.tries = 0; YH.stuck = er.message; yhProgUi();
+    });
+  }
+  // 写真を消したとき：この端末の小さい写真も、後ろの番号を1つずつ詰める（サーバーと同じ）
+  function yhThumbShift(f) {
+    var m = /^(.+)_(全体|ラベル)_(\d+)\.jpg$/.exec(f); if (!m || !YH.item) return;
+    var no = m[1], kind = m[2], k = Number(m[3]), n = (YH.item.photos || {})[kind] || 0;
+    for (var i = k; i < n; i++) { var nx = YH.thumbs[yhFile(no, kind, i + 1)]; if (nx) YH.thumbs[yhFile(no, kind, i)] = nx; else delete YH.thumbs[yhFile(no, kind, i)]; }
+    delete YH.thumbs[yhFile(no, kind, n)];
+  }
+
+  // ---- 入れる欄 ----
+  function yhForm() {
+    var v = function (id) { var e = $(id); return e ? String(e.value || '') : ''; };
+    return { no: YH.item.no, car: v('yhCarName').trim(), model: v('yhModel').trim(), battery: v('yhBat').trim(), weight: v('yhW'), modules: v('yhMod'), priceFirst: v('yhPrice'), memo: v('yhMemo') };
+  }
+  function yhSave() { return call('yahooSave', yhForm()).then(function (r) { YH.item = r; return r; }); }
+  function yhNamePreview() {
+    var f = yhForm(), el = $('yhName'); if (!el) return;
+    el.textContent = f.car && f.model && f.battery ? 'ハイブリッドバッテリー　' + f.model + '　' + f.car + '　' + f.battery + '　ニッケル水素　【ジャンク】' + f.no : '（車名・車両型式・バッテリー型式を入れると出ます）';
+  }
+  document.addEventListener('change', function (e) {
+    if (!yhHashNo() || !YH.item) return;
+    var t = e.target;
+    if (t.id === 'yhCar') {
+      var c = (YH.cars || [])[Number(t.value)]; if (!c || t.value === '') return;
+      $('yhCarName').value = c.car; $('yhModel').value = c.model; if (c.battery) $('yhBat').value = c.battery;
+      $('yhW').value = c.weight || ''; $('yhMod').value = c.modules || '';
+      yhNamePreview();
+      return;
+    }
+    if (t.getAttribute && t.getAttribute('data-yhfile')) { var fs = Array.prototype.slice.call(t.files || []); t.value = ''; if (fs.length) yhAddFiles(fs); }
+  });
+  document.addEventListener('input', function (e) { if (yhHashNo() && /^yh(CarName|Model|Bat)$/.test((e.target && e.target.id) || '')) yhNamePreview(); });
+  document.addEventListener('click', function (e) {
+    var h = location.hash || '';
+    if (h !== '#/yahoo' && h.indexOf('#/yahoo/') !== 0) return;
+    var t = e.target.closest('[data-yhnew],[data-yhsave],[data-yhkind],[data-yhdel],[data-yhsubmit],[data-yhretry],[data-yhwithdraw],[data-yhqretry],[data-yhqdrop]');
+    if (!t) return;
+    e.preventDefault();
+    var run = function (p, after) { loading(true); return p.then(after).catch(function (er) { toast(er.message); }).then(function () { loading(false); }); };
+    if (t.hasAttribute('data-yhnew')) return run(call('yahooNew'), function (r) { okToast(r.note || ''); YH.list = null; location.hash = '#/yahoo/' + encodeURIComponent(r.no); });
+    if (t.hasAttribute('data-yhkind')) { YH.kind = t.getAttribute('data-yhkind'); try { localStorage.setItem('hv_yh_kind', YH.kind); } catch (er) { /* なくても動く */ } yhPhotoUi(); return; }
+    if (t.hasAttribute('data-yhqretry')) { YH.stuck = ''; yhProgUi(); yhRun(); return; }
+    if (t.hasAttribute('data-yhqdrop')) { YH.q = []; YH.stuck = ''; yhProgUi(); return; }
+    if (!YH.item) return;
+    if (t.hasAttribute('data-yhsave')) return run(yhSave(), function () { okToast('保存しました'); renderYahooItem(); });
+    if (t.hasAttribute('data-yhdel')) {
+      var f = t.getAttribute('data-yhdel');
+      return confirmSheet(f + ' を消しますか？（後ろの写真の番号が1つずつ詰まります）', '消す').then(function (ok) {
+        if (!ok) return;
+        return run(call('yahooPhotoDelete', { no: YH.item.no, file: f }), function (r) { yhThumbShift(f); YH.item.photos = r.photos; yhPhotoUi(); });
+      });
+    }
+    if (t.hasAttribute('data-yhsubmit')) {
+      if (YH.q.length || YH.busy) { toast('写真を送り終わってから押してください'); return; }
+      return confirmSheet(YH.item.no + ' を出品しますか？（PC が次の回に出します。出品待ちのあいだは直せません）', '出品する').then(function (ok) {
+        if (!ok) return;
+        return run(yhSave().then(function () { return call('yahooSubmit', { no: YH.item.no }); }), function (r) { okToast(r.note || ''); YH.item = r; YH.list = null; renderYahooItem(); });
+      });
+    }
+    if (t.hasAttribute('data-yhretry')) return run(call('yahooRetry', { no: YH.item.no }), function (r) { okToast('やり直しにしました'); YH.item = r; YH.list = null; renderYahooItem(); });
+    if (t.hasAttribute('data-yhwithdraw')) {
+      return confirmSheet(YH.item.no + ' を取り下げますか？', '取り下げ').then(function (ok) {
+        if (!ok) return;
+        return run(call('yahooWithdraw', { no: YH.item.no }), function (r) { toast(r.note || ''); YH.item = r; YH.list = null; renderYahooItem(); });
+      });
+    }
+  });
+
   function openJunk() {
     setNav('#/inv', '#/inv');
     $('title').textContent = 'ジャンク・ユニットの売却';
@@ -6215,7 +6446,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       '<a href="#/inv/imp">④ インピーダンスの結果（試験機の画面のQR）</a>' +
       '<a href="#/inv/cinsp" class="alt">ユニットごとの進み具合</a></div>' +
       '<div class="note" style="margin:-4px 0 10px">試験の結果は、モジュールのQRでユニットにひも付きます。放電試験のセットでユニット（箱）の番号を入れていれば、②でQRを読まなくてよい。先に試験してしまったときは、②のユニット（箱）の画面の「試験の結果から入れる」で。不合格はすぐジャンク、ユニットの全部の結果がそろうと棚に入ります</div>';
-    html += '<div class="h2">本数で入れる</div><div class="btns two"><a href="#/inv/in">入庫（戻り・仕入れ）</a><a href="#/inv/cinsp">検査の結果（ユニットごと）</a><a href="#/inv/plan">先にばらすユニット</a><a href="#/inv/junk" class="alt">ジャンク・ユニットの売却</a><a href="#/inv/cadj" class="alt">本数を合わせる・出す</a><a href="#/inv/clog" class="alt">本数の動き</a></div>';
+    html += '<div class="h2">本数で入れる</div><div class="btns two"><a href="#/inv/in">入庫（戻り・仕入れ）</a><a href="#/inv/cinsp">検査の結果（ユニットごと）</a><a href="#/inv/plan">先にばらすユニット</a><a href="#/inv/junk" class="alt">ジャンク・ユニットの売却</a><a href="#/yahoo" class="alt">ヤフー出品</a><a href="#/inv/cadj" class="alt">本数を合わせる・出す</a><a href="#/inv/clog" class="alt">本数の動き</a></div>';
     if (C && C.repairOrders.length) html += '<div class="meta" style="margin:-4px 0 8px">修理用の内訳：' + C.repairOrders.map(function (x) { return '<a href="#/order/' + encodeURIComponent(x.key) + '">' + esc(x.no) + '</a> ' + x.n + '本'; }).join('・') + '</div>';
     if (C && C.recent.length) html += '<table class="t">' + C.recent.map(function (x) { return '<tr><td class="meta">' + esc(x.at) + '</td><td>' + esc(x.from) + ' → ' + esc(x.to) + (x.key ? '<span class="meta">（' + esc(x.key) + '）</span>' : '') + '</td><td class="n">' + x.n + '</td></tr>'; }).join('') + '</table>';
     html += '<div class="h2">QRで1本ずつ</div><div class="btns"><a href="#/inv/dis">分解</a><a href="#/inv/insp">検査の登録</a><a href="#/inv/dtest">放電テストの結果</a><a href="#/inv/imp">インピーダンスの結果</a><a href="#/inv/pre">予備充電</a><a href="#/inv/stock" class="alt">棚卸し</a></div>';
