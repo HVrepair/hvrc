@@ -491,7 +491,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-14a';
+  var SCREEN_VERSION = '2026-12-14b';
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
   var IN_GAS = !!(window.google && google.script && google.script.run);
@@ -2850,7 +2850,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   //   一覧 #/yahoo ・ 1件 #/yahoo/BE0001。サーバーは Apps Script の「ヤフー出品.gs」
   //   出品は HVrepair の PC が平日 9:00・13:00・17:00 に行う。写真は1枚ずつ順に送る（同じ uid の送り直しは二重にならない）
   // ============================================================
-  var YH = { list: null, cars: null, item: null, kind: '全体', q: [], busy: false, stuck: '', thumbs: {} };
+  var YH = { list: null, cars: null, item: null, kind: '全体', q: [], busy: false, stuck: '', thumbs: {}, pick: false };
   try { YH.kind = localStorage.getItem('hv_yh_kind') || '全体'; } catch (e) { /* なくても動く */ }
   var YH_EDIT = ['準備中', 'エラー'];
   var YH_COLOR = { '準備中': '#667085', '出品待ち': '#B54708', '処理中': '#B54708', '確認待ち': '#7A5AF8', '出品中': '#067647', '売約済み': '#344054', '取り下げ': '#98A2B3', 'エラー': '#B42318' };
@@ -2861,7 +2861,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     '確認待ち': 'ストアクリエイターProで見て「反映」を押してください（試運転中）',
     '出品中': 'お店に出ています。出品から7日ごとに税別1,000円下がります（税込25,000円＝税別22,728円で止まります）',
     '売約済み': '売れました。「ジャンク売却」に記録しました',
-    '取り下げ': 'この表では止めました。お店に出ていた物は、ストアクリエイターProで非公開か削除にしてください',
+    '取り下げ': 'この表では止めました。お店に出ていた物は、ストアクリエイターProで非公開か削除にしてください（在庫から出した物は、在庫に残ったままです）',
     'エラー': 'エラーの内容を見て、直してから押してください'
   };
   function yhPill(s) { return '<span style="display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;color:#fff;background:' + (YH_COLOR[s] || '#667085') + '">' + esc(s) + '</span>'; }
@@ -2884,19 +2884,39 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       '<div class="tile"><div class="v">' + (d.live || 0) + '<small>台</small></div><div class="k">出品中</div></div>' +
       '<div class="tile"><div class="v">' + mid + '<small>台</small></div><div class="k">出品の途中</div></div>' +
       '<div class="tile"><div class="v"' + (d.errors ? ' style="color:#B42318"' : '') + '>' + (d.errors || 0) + '<small>件</small></div><div class="k">エラー</div></div></div>';
+    var stk = d.stock || { list: [], warns: [] };
+    if (stk.warns && stk.warns.length) html += '<div class="warnbox" style="margin-top:8px">' + stk.warns.map(function (w) { return '⚠ ' + esc(w); }).join('<br>') + '</div>';
     html += '<button type="button" class="btn" data-yhnew="1" style="margin:8px 0">＋ 新しく出品する</button>';
+    if (YH.pick) html += yhPickHtml(stk);
     html += '<div class="note">写真と車名・価格を入れて［出品する］を押すと、PC が平日 9:00・13:00・17:00 に Yahoo!ショッピング（ヤフオクにも）に出します。値段（税別）は出品から7日ごとに1,000円下がり、税込25,000円（税別22,728円）で止まります。</div>';
     var L = d.list || [];
     html += L.length ? L.map(function (x) {
       return '<a class="card" href="#/yahoo/' + encodeURIComponent(x.no) + '" style="display:block;text-decoration:none;color:inherit' + (x.state === 'エラー' ? ';border-color:#FDA29B;background:#FEF3F2' : '') + '">' +
         '<div class="row1"><span class="no">' + esc(x.no) + '</span><span class="date">' + yhPill(x.state) + '</span></div>' +
-        '<div>' + esc([x.car, x.model].filter(Boolean).join('　') || '（車名はまだ）') + '</div>' +
+        '<div>' + esc([x.car, x.model].filter(Boolean).join('　') || '（車名はまだ）') + (x.src === '在庫から' ? '　<span class="meta">在庫から ' + esc(x.modules) + '本</span>' : '') + '</div>' +
         '<div class="meta">今の価格（税別） ' + yhYen(x.priceNow || x.priceFirst) + (x.nextDown ? '・次の値下げ ' + esc(x.nextDown) : '') + (x.listed ? '・出品日 ' + esc(x.listed) : '') +
         '・写真 全体' + (x.photos['全体'] || 0) + '／ラベル' + (x.photos['ラベル'] || 0) + '</div>' +
         (x.error ? '<div class="meta" style="color:#B42318">⚠ ' + esc(x.error) + '</div>' : '') +
         (x.sold ? '<div class="meta">売約 ' + esc(x.sold) + (x.soldPrice ? '・' + yhYen(x.soldPrice) : '') + '</div>' : '') + '</a>';
     }).join('') : '<div class="empty">まだありません。「＋ 新しく出品する」から始めます</div>';
     $('main').innerHTML = html;
+  }
+
+  // 「＋ 新しく出品する」で最初に選ぶ（12/14b〜）：新しく組んだ／在庫の再販用ユニットから（1台の本数を内訳から）
+  function yhPickHtml(stk) {
+    var h = '<div class="card"><div class="lbl2" style="margin-top:0">どのユニットを出しますか？</div>' +
+      '<button type="button" class="btn sub" data-yhnewsrc="新しく組んだ" style="margin-top:6px">新しく組んだユニット</button>' +
+      '<div class="meta">組んだときに本数を減らしてあるので、売れても本数は動きません</div>' +
+      '<div class="lbl2">在庫の再販用ユニットから（1台の本数を選ぶ）</div>';
+    var L = (stk.list || []).filter(function (x) { return x.units > 0; });
+    h += L.length ? L.map(function (x) {
+      var over = x.using >= x.units;
+      return '<button type="button" class="btn sub" data-yhnewsrc="在庫から" data-yhper="' + x.per + '" style="margin-top:6px' + (over ? ';color:#B54708' : '') + '">' +
+        x.per + '本 ×' + x.units + '台' + (x.using ? '（出品中など ' + x.using + '台）' : '') + (over ? ' ⚠ もう全部出しています' : '') + '</button>';
+    }).join('') : '<div class="meta">再販用ユニットの内訳がありません（在庫の「再販用ユニット」で内訳を入れると選べます）</div>';
+    h += '<div class="meta">在庫から出した物は、売れたときに再販用ユニットから1台分を引き、内訳の台数も1台減らします。取り下げたときは在庫に残ります</div>' +
+      '<button type="button" class="btn sub" data-yhnewcancel="1" style="margin-top:8px">やめる</button></div>';
+    return h;
   }
 
   // ---- 1件 ----
@@ -2916,6 +2936,8 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     var x = YH.item, ed = yhCanEdit(x), dis = ed ? '' : ' disabled', cars = YH.cars || [];
     var html = '<div class="card"><div class="row1"><span class="no">' + esc(x.no) + '</span><span class="date">' + yhPill(x.state) + '</span></div>' +
       '<div class="meta">' + esc(YH_HELP[x.state] || '') + '</div>' +
+      '<div class="meta">出どころ：' + (x.src === '在庫から' ? '在庫の再販用ユニットから（売れたら本数・内訳を1台分引きます）' : '新しく組んだ（売れても本数は動きません）') + '</div>' +
+      (x.warns && x.warns.length ? '<div class="warnbox">' + x.warns.map(function (w) { return '⚠ ' + esc(w); }).join('<br>') + '</div>' : '') +
       (x.error ? '<div class="warnbox">⚠ ' + esc(x.error) + '</div>' : '') +
       (x.result ? '<div class="meta">PC の最後の処理：' + esc(x.last) + ' ' + esc(x.result) + '</div>' : '') +
       (x.sold ? '<div class="meta">売約 ' + esc(x.sold) + (x.soldPlace ? '・' + esc(x.soldPlace) : '') + (x.soldPrice ? '・' + yhYen(x.soldPrice) : '') + '</div>' : '') + '</div>';
@@ -2928,7 +2950,8 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       '<div><div class="lbl2">車両型式</div><input class="f" id="yhModel" value="' + esc(x.model) + '"' + dis + '></div></div>';
     html += '<div class="lbl2">バッテリー型式（ラベルの写真のとおり）</div><input class="f" id="yhBat" value="' + esc(x.battery) + '" placeholder="例 G9280-47120"' + dis + '>';
     html += '<div class="two"><div><div class="lbl2">重量（kg）</div><input class="f" id="yhW" type="number" inputmode="numeric" value="' + esc(x.weight) + '"' + dis + '></div>' +
-      '<div><div class="lbl2">モジュール本数</div><input class="f" id="yhMod" type="number" inputmode="numeric" value="' + esc(x.modules) + '"' + dis + '></div></div>';
+      '<div><div class="lbl2">モジュール本数' + (x.src === '在庫から' ? '（内訳から）' : '') + '</div>' + (x.src === '在庫から' ? yhPerSelect(x, dis) :
+      '<input class="f" id="yhMod" type="number" inputmode="numeric" value="' + esc(x.modules) + '"' + dis + '>') + '</div></div>';
     html += '<div class="lbl2">最初の価格（税別・送料込み）</div><input class="f" id="yhPrice" type="number" inputmode="numeric" value="' + esc(x.priceFirst) + '" placeholder="例 40000（税別）"' + dis + '>';
     if (x.priceNow && x.priceNow !== x.priceFirst) html += '<div class="meta">今の価格（税別） ' + yhYen(x.priceNow) + (x.nextDown ? '・次の値下げ ' + esc(x.nextDown) : '') + '</div>';
     html += '<div class="lbl2">備考</div><input class="f" id="yhMemo" value="' + esc(x.memo) + '"' + dis + '>';
@@ -2939,6 +2962,15 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     if (x.state === 'エラー' && listed) html += '<button type="button" class="btn" data-yhretry="1" style="margin-top:12px">やり直す</button>';
     if (x.state !== '売約済み' && x.state !== '取り下げ') html += '<button type="button" class="btn sub" data-yhwithdraw="1" style="margin-top:8px;color:#B42318">取り下げ</button>';
     $('main').innerHTML = html;
+  }
+
+  // 在庫から（12/14b〜）：1台の本数は再販用ユニットの内訳にある大きさから選ぶ
+  function yhPerSelect(x, dis) {
+    var L = ((YH.list && YH.list.stock && YH.list.stock.list) || []).filter(function (y) { return y.units > 0 || y.per === Number(x.modules); });
+    if (!L.some(function (y) { return y.per === Number(x.modules); }) && x.modules) L.push({ per: Number(x.modules), units: 0 });
+    return '<select class="f" id="yhMod"' + dis + '>' + L.map(function (y) {
+      return '<option value="' + y.per + '"' + (y.per === Number(x.modules) ? ' selected' : '') + '>' + y.per + '本（内訳 ' + y.units + '台）</option>';
+    }).join('') + '</select>';
   }
 
   // ---- 写真 ----
@@ -3020,7 +3052,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     var v = function (id) { var e = $(id); return e ? String(e.value || '') : ''; };
     return { no: YH.item.no, car: v('yhCarName').trim(), model: v('yhModel').trim(), battery: v('yhBat').trim(), weight: v('yhW'), modules: v('yhMod'), priceFirst: v('yhPrice'), memo: v('yhMemo') };
   }
-  function yhSave() { return call('yahooSave', yhForm()).then(function (r) { YH.item = r; return r; }); }
+  function yhSave() { return call('yahooSave', yhForm()).then(function (r) { YH.item = r; if (r.warns && r.warns.length) toast('⚠ ' + r.warns.join('／')); return r; }); }
   function yhNamePreview() {
     var f = yhForm(), el = $('yhName'); if (!el) return;
     el.textContent = f.car && f.model && f.battery ? 'ハイブリッドバッテリー　' + f.model + '　' + f.car + '　' + f.battery + '　ニッケル水素　【ジャンク】' + f.no : '（車名・車両型式・バッテリー型式を入れると出ます）';
@@ -3031,7 +3063,8 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     if (t.id === 'yhCar') {
       var c = (YH.cars || [])[Number(t.value)]; if (!c || t.value === '') return;
       $('yhCarName').value = c.car; $('yhModel').value = c.model; if (c.battery) $('yhBat').value = c.battery;
-      $('yhW').value = c.weight || ''; $('yhMod').value = c.modules || '';
+      $('yhW').value = c.weight || ''; if (YH.item.src !== '在庫から') $('yhMod').value = c.modules || '';
+      else if (c.modules && Number(c.modules) !== Number($('yhMod').value)) toast('この車種のモジュール本数は ' + c.modules + '本です（選んだ在庫は ' + $('yhMod').value + '本）');
       yhNamePreview();
       return;
     }
@@ -3041,11 +3074,19 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   document.addEventListener('click', function (e) {
     var h = location.hash || '';
     if (h !== '#/yahoo' && h.indexOf('#/yahoo/') !== 0) return;
-    var t = e.target.closest('[data-yhnew],[data-yhsave],[data-yhkind],[data-yhdel],[data-yhsubmit],[data-yhretry],[data-yhwithdraw],[data-yhqretry],[data-yhqdrop]');
+    var t = e.target.closest('[data-yhnew],[data-yhnewsrc],[data-yhnewcancel],[data-yhsave],[data-yhkind],[data-yhdel],[data-yhsubmit],[data-yhretry],[data-yhwithdraw],[data-yhqretry],[data-yhqdrop]');
     if (!t) return;
     e.preventDefault();
     var run = function (p, after) { loading(true); return p.then(after).catch(function (er) { toast(er.message); }).then(function () { loading(false); }); };
-    if (t.hasAttribute('data-yhnew')) return run(call('yahooNew'), function (r) { okToast(r.note || ''); YH.list = null; location.hash = '#/yahoo/' + encodeURIComponent(r.no); });
+    if (t.hasAttribute('data-yhnew')) { YH.pick = !YH.pick; if (YH.list) renderYahoo(); return; }
+    if (t.hasAttribute('data-yhnewcancel')) { YH.pick = false; if (YH.list) renderYahoo(); return; }
+    if (t.hasAttribute('data-yhnewsrc')) {
+      var src = t.getAttribute('data-yhnewsrc'), per = Number(t.getAttribute('data-yhper') || 0);
+      return confirmSheet(src === '在庫から' ? '在庫の再販用ユニット（' + per + '本）から出品を作りますか？\n売れたら再販用ユニットから1台分を引きます' : '新しく組んだユニットの出品を作りますか？', '作る').then(function (ok) {
+        if (!ok) return;
+        return run(call('yahooNew', { src: src, per: per }), function (r) { YH.pick = false; okToast(r.note || ''); YH.list = null; location.hash = '#/yahoo/' + encodeURIComponent(r.no); });
+      });
+    }
     if (t.hasAttribute('data-yhkind')) { YH.kind = t.getAttribute('data-yhkind'); try { localStorage.setItem('hv_yh_kind', YH.kind); } catch (er) { /* なくても動く */ } yhPhotoUi(); return; }
     if (t.hasAttribute('data-yhqretry')) { YH.stuck = ''; yhProgUi(); yhRun(); return; }
     if (t.hasAttribute('data-yhqdrop')) { YH.q = []; YH.stuck = ''; yhProgUi(); return; }
