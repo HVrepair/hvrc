@@ -491,7 +491,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-15a';
+  var SCREEN_VERSION = '2026-12-16b';
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
   var IN_GAS = !!(window.google && google.script && google.script.run);
@@ -2217,11 +2217,88 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       try { navigator.geolocation.getCurrentPosition(function (p) { fin({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }); }, function () { fin({}); }, { enableHighAccuracy: true, timeout: 5000, maximumAge: 60000 }); } catch (e) { fin({}); }
     });
   }
-  function ktPunch(kind) {
+  // 退勤・出勤のときの確かめ（12/16b〜）：外した電池の入庫・今日の押し忘れ
+  //   苅田行橋店の来店の修理は、入庫するか「今日は入庫しない」（理由＋いつ入庫するか）を選ぶまで退勤できない
+  //   福岡インター店・出張・営業は「修理未完了 ●件」と出すだけ → 次に出勤を押したときに入庫ボタン
+  function retDT(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2) + 'T' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
+  function retSheet(d) {
+    var out = d.when === '退勤', open = {};
+    var tm = new Date(); tm.setDate(tm.getDate() + 1); tm.setHours(9, 0, 0, 0);
+    return new Promise(function (resolve) {
+      var bg = document.createElement('div');
+      bg.className = 'sheet-bg';
+      var close = function (v) { if (bg.parentNode) document.body.removeChild(bg); resolve(v); };
+      var line = function (x, must, showIn) {
+        var u = esc(x.unitNo);
+        return '<div class="card"><div class="row1"><span class="no">' + u + '</span><span class="date">' + esc(x.no) + '</span></div>' +
+          '<div class="meta">' + esc(x.model) + '　' + esc(x.store) + (x.done ? '　修理完了 ' + esc(x.done) : '') + '</div>' +
+          (x.deferred ? '<div class="meta" style="color:#B54708">今日は入庫しない：' + esc(x.deferred) + ' に入庫する予定</div>' : '') +
+          ((must && !x.deferred) || showIn ? '<button type="button" class="btn" data-retin="' + u + '" style="margin-top:6px">入庫する（ケースを読む）</button>' : '') +
+          (must && !x.deferred ? (open[x.unitNo] ?
+            '<div style="margin-top:6px"><input class="f" id="rdWhy-' + u + '" placeholder="入庫しない理由（必ず）"><div class="lbl2">いつ入庫するか（日時）</div>' +
+            '<input class="f" type="datetime-local" id="rdAt-' + u + '" value="' + retDT(tm) + '"><button type="button" class="btn" data-retdefsave="' + u + '">この日時に入庫する（予定に入れる）</button></div>' :
+            '<button type="button" class="btn sub" data-retdef="' + u + '" style="margin-top:6px">今日は入庫しない</button>') : '') + '</div>';
+      };
+      var draw = function () {
+        var left = d.block.filter(function (x) { return !x.deferred; }).length;
+        var h = '<div class="sheet" style="max-height:85vh;overflow:auto"><p><b>' + (out ? '退勤の前に' : '入庫がまだの電池があります') + '</b></p>';
+        if (d.block.length) h += '<div class="lbl2">外した電池の入庫（苅田行橋店）</div>' + (out ? '<div class="meta">入庫するか、「今日は入庫しない」で理由といつ入庫するかを入れると退勤できます</div>' : '') + d.block.map(function (x) { return line(x, out, !out); }).join('');
+        if (d.later.length) h += '<div class="lbl2">' + (out ? '修理未完了（戻りの入庫） ' + d.later.length + '件' : '入庫がまだのもの ' + d.later.length + '件') + '</div>' +
+          (out ? '<div class="meta">次に出勤を押したときに、入庫ボタンが出ます</div>' : '') + d.later.map(function (x) { return line(x, false, !out); }).join('');
+        if (out && d.forgot.length) h += '<div class="lbl2">押していない項目がある今日の修理 ' + d.forgot.length + '件</div><div class="meta">押して開くと、その修理のチェックリストへ</div>' +
+          d.forgot.map(function (f) { return '<div class="card tap" data-retord="' + esc(f.key) + '"><div class="row1"><span class="no">' + esc(f.no) + '</span><span class="date">あと ' + f.n + 'つ</span></div><div class="meta">' + esc(f.model) + '　' + esc(f.items.join('・')) + (f.n > f.items.length ? ' ほか' : '') + '</div></div>'; }).join('');
+        if (out) h += '<button type="button" class="btn" data-retgo="1"' + (left ? ' style="opacity:.5"' : '') + '>' + (left ? '入庫するか「今日は入庫しない」を選んでください（あと ' + left + '件）' : '退勤する') + '</button>';
+        h += '<button type="button" class="btn sub" data-retno="1" style="margin-top:6px">' + (out ? 'やめる（まだ退勤しない）' : '閉じる') + '</button></div>';
+        bg.innerHTML = h;
+      };
+      bg.addEventListener('click', function (e) {
+        var t = e.target.closest('[data-retin],[data-retdef],[data-retdefsave],[data-retord],[data-retgo],[data-retno]');
+        if (!t) { if (e.target === bg) close(false); return; }
+        if (t.hasAttribute('data-retin')) { var un = t.getAttribute('data-retin'); close(false); retOpen(un, out ? function () { ktPunch('退勤'); } : function () { location.hash = '#/'; }); return; }
+        if (t.hasAttribute('data-retdef')) { open[t.getAttribute('data-retdef')] = true; draw(); return; }
+        if (t.hasAttribute('data-retdefsave')) {
+          var u = t.getAttribute('data-retdefsave'), why = ($('rdWhy-' + u) || {}).value || '', at = ($('rdAt-' + u) || {}).value || '';
+          if (!why.trim()) { toast('入庫しない理由を入れてください'); return; }
+          if (!at) { toast('いつ入庫するか（日時）を入れてください'); return; }
+          loading(true);
+          call('retDefer', { unitNo: u, reason: why, at: at }).then(function (r) {
+            d.block.forEach(function (x) { if (x.unitNo === u) x.deferred = r.at; });
+            okToast(r.note); draw();
+          }).catch(function (er) { toast(er.message); }).then(function () { loading(false); });
+          return;
+        }
+        if (t.hasAttribute('data-retord')) { var k = t.getAttribute('data-retord'); close(false); location.hash = '#/order/' + encodeURIComponent(k); return; }
+        if (t.hasAttribute('data-retgo')) {
+          if (d.block.some(function (x) { return !x.deferred; })) { toast('入庫するか「今日は入庫しない」を選んでください'); return; }
+          close(true); return;
+        }
+        close(false);
+      });
+      draw();
+      document.body.appendChild(bg);
+    });
+  }
+  /** 出勤のあと：自分の回収待ち（入庫がまだの電池）があれば入庫ボタンを出す。なければ、そのまま next */
+  function retAfterIn(next) {
+    call('retCheck', { when: '出勤' }).then(function (d) {
+      if (!d || !(d.block.length || d.later.length)) return next();
+      return retSheet(d).then(function () { if (location.hash.indexOf('#/inv/in') !== 0) next(); });
+    }).catch(function () { next(); });
+  }
+  function ktPunch(kind, checked) {
+    if (kind === '退勤' && !checked) { // 12/16b〜：退勤の前に、入庫と押し忘れを確かめる
+      loading(true);
+      call('retCheck', { when: '退勤' }).then(function (d) {
+        loading(false);
+        if (!d || !(d.block.length || d.later.length || d.forgot.length)) return ktPunch(kind, true);
+        return retSheet(d).then(function (go) { if (go) ktPunch(kind, true); });
+      }).catch(function (e) { loading(false); toast('入庫の確かめができませんでした（' + e.message + '）。このまま退勤します'); ktPunch(kind, true); });
+      return;
+    }
     loading(true);
     ktWhere().then(function (pos) { return call('ktPunch', Object.assign({ kind: kind, device: navigator.userAgent.slice(0, 60) }, pos)); })
       .then(function (d) { ktData = d; ktStaff = ''; var b = $('ktCard'); if (b) b.innerHTML = ktCardHtml(); if (location.hash.indexOf('#/kt') === 0) renderKt(); okToast(d.note);
-        wkLoad(kind === '出勤' ? function () { wkOpen('出勤しました。今の作業を選んでください'); } : function () { wkDayOpen('', '', '退勤しました。今日の内訳です。押し忘れがあれば直してください'); }); })
+        wkLoad(kind === '出勤' ? function () { retAfterIn(function () { wkOpen('出勤しました。今の作業を選んでください'); }); } : function () { wkDayOpen('', '', '退勤しました。今日の内訳です。押し忘れがあれば直してください'); }); })
       .catch(function (e) { toast(e.message); }).then(function () { loading(false); });
   }
   function openKt(ym) {
@@ -4238,6 +4315,13 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
           return;
         }
         confirmSheet('「' + it.label + '」のチェックを取り消しますか？', '取り消す').then(function (ok) { if (ok) send(itemId, '取消'); });
+        return;
+      }
+      if (it.inv === '戻りの入庫' || itemId === 'C45') { // 外した電池（戻り）を入庫する（12/16b〜）：その修理の回収待ちを選んだ入庫の画面へ。入庫したらこの修理に戻る
+        if (netBad()) { toast('電波がないので、入庫は電波が戻ってから押してください'); return; }
+        if (!current.retNo) { toast('アプリを一度とじて開き直してから押してください'); return; }
+        var rk2 = current.key;
+        retOpen(current.retNo, function () { location.hash = '#/order/' + encodeURIComponent(rk2); });
         return;
       }
       if (isPhotoItem(it)) { openInline = openInline === itemId ? '' : itemId; renderOrder(false); if (openInline) photoLoad(); return; }
@@ -7508,12 +7592,26 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var UTYPES = [['G2-1', 'G2-1'], ['G2-2', 'G2-2'], ['G2-3', 'G2-3'], ['G3', 'G3'], ['?G2', 'G2（細かくは不明）'], ['?G3', 'G3（細かくは不明）']];
   function utypeVal(type, cell) { return type || (cell === 'G3' ? '?G3' : '?G2'); }
   function utypeSplit(v) { return /^\?/.test(v) ? { type: '', cell: v.slice(1) } : { type: v, cell: v === 'G3' ? 'G3' : 'G2' }; }
+  // 戻りの入庫へ（12/16b〜）：修理の「外した電池（戻り）を入庫する」・退勤／出勤のときの確かめから。その電池を選んだ状態で開き、入庫したら then へ
+  var retGo = null;
+  function retOpen(unitNo, then) {
+    retGo = { unitNo: unitNo, then: then || null, at: Date.now() };
+    if (location.hash === '#/inv/in') openInbound(); else location.hash = '#/inv/in';
+  }
   function openInbound() {
     setNav('#/inv', '#/inv');
+    if (retGo && Date.now() - retGo.at > 10 * 60000) retGo = null; // 10分より前のものは使わない
     $('title').textContent = '入庫';
     if (!sellerBusy) sellerData = null; // 開くたびに出品者の記録を読み直す（ほかの iPad で登録した分も出るように）
     loading(true);
-    invLoad(true).then(function () { inUnit = ''; inLast = null; inBulk = null; inChk = {}; inBkCell = {}; inBulkLast = null; inBkCase = ''; inUQr = ''; draftState('inb'); renderInbound(); }).catch(function (e) { toast(e.message); }).then(function () { loading(false); });
+    invLoad(true).then(function () {
+      inUnit = ''; inLast = null; inBulk = null; inChk = {}; inBkCell = {}; inBulkLast = null; inBkCase = ''; inUQr = ''; draftState('inb');
+      if (retGo) { // 12/16b〜：その修理の外した電池を選んでおく
+        inMode = '戻り'; inBulk = false;
+        if ((invData.collect || []).some(function (u) { return u.unitNo === retGo.unitNo; })) inUnit = retGo.unitNo;
+        else { toast(retGo.unitNo + ' は回収待ちにありません（もう入庫したかもしれません）'); retGo = null; }
+      }
+      renderInbound(); }).catch(function (e) { toast(e.message); }).then(function () { loading(false); });
     scanHandlers.incase = function (v) { return doInbound(v); };
     // ユニットのQRシール（12/03c〜）：1台ずつは入庫といっしょに、まとめて入庫・仕入れのあとは選んだユニットに
     scanHandlers.inuqr = function (v) { inUQr = String(v || '').trim(); renderInbound(); var el = document.querySelector('[data-scan="incase"]'); if (el) el.focus(); };
@@ -8055,6 +8153,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     }
     return call('invInbound', p).then(function (r) {
       inLast = r; inUnit = ''; inType = ''; inCell = 'G2'; inResale = false; inUQr = '';
+      if (retGo && r && r.unitNo === retGo.unitNo) { var g = retGo; retGo = null; okToast('入庫しました：' + r.unitNo); if (g.then) { g.then(); return; } } // 12/16b〜：元の画面へ
       return invLoad(true).then(renderInbound);
     }).catch(function (e) { toast(e.message); });
   }
