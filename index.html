@@ -491,7 +491,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-16b';
+  var SCREEN_VERSION = '2026-12-16c';
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
   var IN_GAS = !!(window.google && google.script && google.script.run);
@@ -726,7 +726,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   // 高速化（12/02f〜）：「修理の一覧」は Cloudflare から読む（サーバーが「使う」と言ったときだけ。だめなら今までどおり Apps Script へ）
   // 12/02g〜：どの画面を Cloudflare から読むかは、サーバーが決める（fastActions）。「更新」を押した直後の数秒は Apps Script から
   var FAST = { url: '', off: 0, acts: ['list'], freshUntil: 0 };
-  var FAST_READ = /^(me|list|cal|order|orderPf|orderPlanView|mypage|stats|profit|fl|bidGuide|planRank|stockFit|canAccept|canOptions|canMonth|canDay|jobHidden|reReasons|rePrev|photoList|tripFee|pushStatus|cntCharge|cntChargePf|cntInspectView|cntLog|cntTrace|cntUnit|cntPlan|cntStuck|invHome|invUnit|invModule|invCharge|invCaseInfo|invNewPlan|invPre|invBuyList|invSellers|invSupStats|invJunkPast|newForm|newIndex|newFind|newLookup|ktView|etcView|kgView|wkNow|wkMonth|wkDay|wkPace|impView|dtestView|todoList|leaveMonth)$/; // 見るだけの操作（Apps Script の HV_MIR.READ と同じ＋α）
+  var FAST_READ = /^(me|list|cal|order|orderPf|orderPlanView|mypage|stats|profit|fl|bidGuide|planRank|stockFit|canAccept|canOptions|canMonth|canDay|jobHidden|reReasons|rePrev|photoList|tripFee|pushStatus|cntCharge|cntChargePf|cntInspectView|cntLog|cntTrace|cntUnit|cntPlan|cntStuck|invHome|invUnit|invModule|invCharge|invCaseInfo|invNewPlan|invPre|invBuyList|invSellers|invSupStats|invJunkPast|newForm|newIndex|newFind|newLookup|ktView|etcView|kgView|wkNow|wkMonth|wkDay|wkPace|impView|dtestView|todoList|leaveMonth|cntShelfView|impUnitPlan|impRecent|impManualView|impResearch|statsBuy)$/; // 12/16c：cntShelfView・imp…・statsBuy を足した。見るだけの操作（Apps Script の HV_MIR.READ と同じ＋α）
   try { FAST.url = localStorage.getItem('hv_fast') || ''; var fa = localStorage.getItem('hv_fast_a'); if (fa) FAST.acts = JSON.parse(fa); } catch (e) { /* なくても動く */ }
   function fastSet(u, acts) {
     if (u === undefined) return;
@@ -8141,7 +8141,11 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     };
     step().catch(function (e) { res.errs.push(e.message); }).then(function () {
       inBulkLast = res; inBulk = true; inChk = {}; inBkCase = res.units.length ? res.units[0].unitNo : '';
-      return invLoad(true).then(renderInbound);
+      // 12/16c：一覧の読み直しを待たずに、手元の一覧から入れた分を抜いて先に出す（読み直しは裏で）
+      var gone = {}; res.units.forEach(function (x) { gone[x.unitNo] = 1; });
+      if (invData && invData.collect) invData.collect = invData.collect.filter(function (u) { return !gone[u.unitNo]; });
+      loading(false); renderInbound();
+      invLoad(true).then(function () { if (location.hash === '#/inv/in') renderInbound(); }).catch(function () { /* 次に開いたときに読む */ });
     }).catch(function (e) { toast(e.message); }).then(function () { loading(false); });
   }
   function doInbound(serial) {
@@ -8153,8 +8157,11 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     }
     return call('invInbound', p).then(function (r) {
       inLast = r; inUnit = ''; inType = ''; inCell = 'G2'; inResale = false; inUQr = '';
-      if (retGo && r && r.unitNo === retGo.unitNo) { var g = retGo; retGo = null; okToast('入庫しました：' + r.unitNo); if (g.then) { g.then(); return; } } // 12/16b〜：元の画面へ
-      return invLoad(true).then(renderInbound);
+      if (retGo && r && r.unitNo === retGo.unitNo) { var g = retGo; retGo = null; okToast('入庫しました：' + r.unitNo); invLoad(true).catch(function () {}); if (g.then) { g.then(); return; } } // 12/16b〜：元の画面へ
+      // 12/16c：一覧の読み直しを待たずに、手元の一覧から抜いて先に結果を出す（読み直しは裏で）
+      if (invData && invData.collect && r && r.unitNo) invData.collect = invData.collect.filter(function (u) { return u.unitNo !== r.unitNo; });
+      renderInbound();
+      invLoad(true).then(function () { if (location.hash === '#/inv/in') renderInbound(); }).catch(function () { /* 次に開いたときに読む */ });
     }).catch(function (e) { toast(e.message); });
   }
 
