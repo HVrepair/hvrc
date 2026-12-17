@@ -491,7 +491,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-17b';
+  var SCREEN_VERSION = '2026-12-17d';
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
   var IN_GAS = !!(window.google && google.script && google.script.run);
@@ -2465,8 +2465,8 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       .catch(function (er) { toast(er.message); openTags(); });
   });
   // ---- 経営の試算（12/17a〜。FLコストの代わり。店長・管理者のマイページから） ----
-  // 限界利益＝売上 −（モジュール・バスバー・送料・出張）＋戻り分 − 再修理の費用。固定費＝人件費＋人件費以外の固定費（設定）。期間は直近12か月
-  var mgData = null, mgOff = {}, mgFill = false;
+  // 12/17c：材料費は棚卸表（締めた月）から。限界利益＝修理の売上＋ジャンク等の売却 − 材料費 − 送料・出張 − そのほかの変動費。戻り分は入れない（参考）
+  var mgData = null, mgOff = {}, mgFill = false, mgEdit = null;
   function openMgmt() {
     setNav('#/me', '#/me');
     $('title').textContent = '経営の試算';
@@ -2476,50 +2476,55 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     call('mgmt').then(function (d) { mgData = d; if (location.hash === '#/mgmt') renderMgmt(); }).catch(function (e) { toast(e.message); $('main').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }).then(function () { loading(false); });
   }
   function mgCalc(d) {
-    var all = { n: 0, sales: 0, mg: 0, h: 0 }, off = { n: 0, sales: 0, mg: 0, h: 0 };
-    d.lines.forEach(function (x) { var t = mgOff[x.k] ? off : all; t.n += x.n; t.sales += x.sales; t.mg += x.mg; t.h += x.h; });
-    var keep = { n: all.n, sales: all.sales, mg: all.mg, h: all.h };
-    all = { n: keep.n + off.n, sales: keep.sales + off.sales, mg: keep.mg + off.mg, h: keep.h + off.h };
+    var T = d.total || {}, M = d.nMonths || 12, F = (d.labor || 0) + (d.fixedOther || 0);
+    var keep = { n: 0, sales: 0, mg: 0, h: 0 }, off = { n: 0, sales: 0, mg: 0, h: 0 };
+    d.lines.forEach(function (x) { var t = mgOff[x.k] ? off : keep; t.n += x.n; t.sales += x.sales; t.mg += x.mg; t.h += x.h; });
     var fill = { sales: 0, mg: 0, n: 0 };
     if (mgFill && off.h > 0 && keep.h > 0) { fill.sales = keep.sales / keep.h * off.h; fill.mg = keep.mg / keep.h * off.h; fill.n = keep.n / keep.h * off.h; }
-    var M = d.nMonths || 12, F = (d.labor || 0) + (d.fixedOther || 0);
-    var now = { n: all.n / M, sales: all.sales / M, mg: all.mg / M }, aft = { n: (keep.n + fill.n) / M, sales: (keep.sales + fill.sales) / M, mg: (keep.mg + fill.mg) / M };
+    var now = { n: T.n / M, sales: T.sales / M, rs: T.rsales / M, junk: T.junk / M, mg: T.mg / M };
+    var aft = { n: (T.n - off.n + fill.n) / M, sales: (T.sales - off.sales + fill.sales) / M, rs: (T.rsales - off.sales + fill.sales) / M, junk: T.junk / M, mg: (T.mg - off.mg + fill.mg) / M };
     [now, aft].forEach(function (x) { x.rate = x.sales ? x.mg / x.sales : null; x.op = x.mg - F; x.be = x.rate > 0 ? F / x.rate : null; x.safe = x.be !== null && x.sales ? (x.sales - x.be) / x.sales : null; });
     return { now: now, aft: aft, off: off, F: F, M: M, any: off.n > 0 };
   }
   function renderMgmt() {
-    var d = mgData, c = mgCalc(d), N = c.now;
+    var d = mgData, c = mgCalc(d), N = c.now, T = d.total || {};
     var y = function (v) { return v === null || v === undefined || isNaN(v) ? '―' : (v < 0 ? '−¥' : '¥') + Math.abs(Math.round(v)).toLocaleString(); };
-    var pc = function (v, k) { return v === null || v === undefined || isNaN(v) ? '―' : (Math.round(v * 1000) / 10).toFixed(k === 0 ? 0 : 1) + '%'; };
+    var pc = function (v) { return v === null || v === undefined || isNaN(v) ? '―' : (Math.round(v * 1000) / 10).toFixed(1) + '%'; };
     var sg = function (v) { return v === null || isNaN(v) ? '' : v >= 0 ? 'color:#2E7D4F' : 'color:#B42318;font-weight:700'; };
-    var html = '<div class="head"><div class="big">経営の試算</div><div class="meta">直近12か月（' + esc(String(d.from || '').replace('-', '/')) + '〜' + esc(String(d.to || '').replace('-', '/')) + '。今月の途中は入れない）の修理から。数字は1か月あたり・税別' + (d.at ? '（' + esc(d.at) + ' 計算）' : '') + '</div></div>';
+    var ymS = function (s) { return esc(String(s || '').replace('-', '/')); };
+    var html = '<div class="head"><div class="big">経営の試算</div><div class="meta">直近12か月（' + ymS(d.from) + '〜' + ymS(d.to) + '。今月の途中は入れない）。数字は1か月あたり・税別' + (d.at ? '（' + esc(d.at) + ' 計算）' : '') + '</div></div>';
     if (!d.lines.length) { $('main').innerHTML = html + '<div class="empty">直近12か月の修理の記録がありません</div>'; return; }
     var warn = [];
     if (!d.labor) warn.push('「設定」の「' + esc(d.keys.labor) + '」が 0 です');
     if (!d.fixedOther) warn.push('「設定」の「' + esc(d.keys.fixed) + '」が 0 です（家賃・光熱費・車両・リースなど。入れると営業利益が正しくなります）');
+    if (T.tanaN < c.M) warn.push('材料費を棚卸表から出せたのは ' + T.tanaN + 'か月／' + c.M + 'か月です。のこりはアプリの見込み（下の「月ごと」）');
     if (warn.length) html += '<div class="card" style="border-left:6px solid #B54708"><div class="meta">⚠️ ' + warn.join('<br>⚠️ ') + '</div></div>';
     // 1. いまの姿
     html += '<div class="card"><div class="row1"><span class="no">いまの姿（1か月の平均）</span></div><table class="t" style="font-size:14px">' +
-      '<tr><td>売上（修理）</td><td class="n"><b>' + y(N.sales) + '</b><div class="meta">' + (Math.round(N.n * 10) / 10) + '件／月</div></td></tr>' +
+      '<tr><td>売上<div class="meta">修理 ' + y(N.rs) + '＋ジャンク等の売却 ' + y(N.junk) + '</div></td><td class="n"><b>' + y(N.sales) + '</b><div class="meta">修理 ' + (Math.round(N.n * 10) / 10) + '件／月</div></td></tr>' +
+      '<tr><td>材料費<div class="meta">棚卸表（月初＋仕入れ−月末）</div></td><td class="n">' + y(T.mat / c.M) + '</td></tr>' +
+      '<tr><td>送料・出張</td><td class="n">' + y(T.st / c.M) + '</td></tr>' +
+      (d.varPct ? '<tr><td>そのほかの変動費<div class="meta">売上の ' + d.varPct + '%</div></td><td class="n">' + y(T.ov / c.M) + '</td></tr>' : '') +
       '<tr><td>限界利益</td><td class="n"><b>' + y(N.mg) + '</b></td></tr>' +
       '<tr><td>限界利益率</td><td class="n"><b style="font-size:20px">' + pc(N.rate) + '</b></td></tr>' +
       '<tr><td>固定費<div class="meta">人件費 ' + y(d.labor) + '＋その他 ' + y(d.fixedOther) + '</div></td><td class="n">' + y(c.F) + '</td></tr>' +
       '<tr><td>営業利益</td><td class="n"><b style="font-size:18px;' + sg(N.op) + '">' + y(N.op) + '</b><div class="meta">売上の ' + pc(N.sales ? N.op / N.sales : null) + '</div></td></tr>' +
       '<tr><td>損益分岐の売上</td><td class="n">' + y(N.be) + '</td></tr>' +
       '<tr><td>売上が何％落ちても黒字か</td><td class="n"><b style="' + sg(N.safe) + '">' + (N.safe === null ? '―' : N.safe >= 0 ? pc(N.safe) + ' まで' : '今すでに赤字') + '</b></td></tr></table>' +
-      '<div class="note">限界利益＝売上 −（モジュール・バスバー・送料・出張のガソリンと高速）＋戻り分 − 再修理の費用（人件費はのぞく）。人件費は少人数で固定なので固定費に入れています。ジャンク・ユニットの売却（12か月で ' + y(d.junk12 / 1.0) + '）は原価が分からないので入れていません。</div></div>';
+      '<div class="note">材料費は棚卸表の「月初＋中古・新品・バスバーの仕入れ − 月末」（締めた月）＋そのほかの材料の仕入れ。ジャンク等の売却の原価も材料費に入っているので、売却も売上に入れています。人件費は少人数で固定なので固定費。' +
+      '参考：戻り分（使われた分＋棚にある見込み）は月 ' + y(T.cr / c.M) + '。材料費に入っているので、限界利益には足していません。</div></div>';
     // 2. 売上が落ちたら
     html += '<div class="card"><div class="row1"><span class="no">📉 売上が落ちたら（限界利益率が今のまま）</span></div><table class="t" style="font-size:13px"><tr><th>売上</th><th class="n">売上／月</th><th class="n">営業利益</th><th class="n">利益率</th></tr>' +
       [0, 5, 10, 15, 20, 30].map(function (k) { var s = N.sales * (1 - k / 100), op = s * N.rate - c.F; return '<tr><td>' + (k ? '−' + k + '%' : '今') + '</td><td class="n">' + y(s) + '</td><td class="n" style="' + sg(op) + '">' + y(op) + '</td><td class="n">' + pc(s ? op / s : null) + '</td></tr>'; }).join('') + '</table>' +
       '<div class="note">固定費は売上が落ちても変わらないので、利益率は売上より速く下がります。今の利益率を保ったまま売上を落とすには、下の「ラインナップを外す」か「値上げ」で限界利益率を上げる必要があります。</div></div>';
     // 3. 採用可能ライン
-    var per = d.perAdd || 0, avgS = N.n ? N.sales / N.n : 0;
+    var per = d.perAdd || 0, avgS = N.n ? N.rs / N.n : 0;
     html += '<div class="card"><div class="row1"><span class="no">👥 採用可能ライン</span></div>';
     if (!(N.rate > 0) || !per) html += '<div class="meta">' + (!per ? '「設定」の「' + esc(d.keys.add) + '」か人件費・人数を入れると出ます' : '限界利益が出ていないので計算できません') + '</div>';
     else {
       var row = function (k) {
         var keepOp = (N.mg + k * per) / N.rate, black = (c.F + k * per) / N.rate;
-        return '<tr><td>＋' + k + '人<div class="meta">固定費 ' + y(c.F + k * per) + '</div></td><td class="n"><b>' + y(keepOp) + '</b><div class="meta">今より ' + y(keepOp - N.sales) + '（' + (avgS ? '月 +' + Math.ceil((keepOp - N.sales) / avgS) + '件' : '―') + '）</div></td><td class="n">' + y(black) + '</td></tr>';
+        return '<tr><td>＋' + k + '人<div class="meta">固定費 ' + y(c.F + k * per) + '</div></td><td class="n"><b>' + y(keepOp) + '</b><div class="meta">今より ' + y(keepOp - N.sales) + '（' + (avgS ? '修理 月 +' + Math.ceil((keepOp - N.sales) / avgS) + '件' : '―') + '）</div></td><td class="n">' + y(black) + '</td></tr>';
       };
       html += '<div class="meta" style="margin-bottom:6px">1人あたり ' + y(per) + '／月（' + (d.perSet ? '設定の値' : '人件費 ÷ ' + d.head + '人') + '）・修理1件の平均売上 ' + y(avgS) + '</div>' +
         '<table class="t" style="font-size:13px"><tr><th></th><th class="n">今の営業利益を保つ売上</th><th class="n">黒字ぎりぎりの売上</th></tr>' + row(1) + row(2) + '</table>' +
@@ -2530,14 +2535,14 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     var list = d.lines.slice().sort(function (a, b) { return (a.perH === null ? 1e12 : a.perH) - (b.perH === null ? 1e12 : b.perH); });
     var A = c.aft;
     html += '<div class="h2">ラインナップを外したら（車種×保証プラン）</div>' +
-      '<div class="meta" style="margin:0 2px 6px">外すものにチェック。1時間あたりの限界利益が低い順です。</div>' +
+      '<div class="meta" style="margin:0 2px 6px">外すものにチェック。1時間あたりの限界利益が低い順です。限界利益は、アプリのモジュール代と棚卸表の材料費の差（ならし ' + y(T.adj) + '／12か月）を、中古のモジュールを使った本数で割り振ったあと（新品の修理には付けない）。</div>' +
       '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px"><button class="btn sub" style="width:auto;margin:0" data-mgpick="re">再修理率15%以上を選ぶ</button><button class="btn sub" style="width:auto;margin:0" data-mgpick="low">1時間あたりが平均の半分未満を選ぶ</button><button class="btn sub" style="width:auto;margin:0" data-mgpick="none">選ぶのをやめる</button></div>' +
       '<label style="display:flex;gap:8px;align-items:center;margin:4px 2px 8px;font-size:14px"><input type="checkbox" data-mgfill="1"' + (mgFill ? ' checked' : '') + '> 空いた作業時間を残りの修理（平均）で埋める</label>';
     html += '<div style="overflow-x:auto"><table class="t" style="font-size:12px"><tr><th></th><th>ラインナップ</th><th class="n">件数</th><th class="n">売上</th><th class="n">限界利益</th><th class="n">再修理</th><th class="n">1時間あたり</th></tr>' +
       list.map(function (x) {
         return '<tr' + (mgOff[x.k] ? ' style="background:#FEF3F2"' : '') + '><td><input type="checkbox" data-mgk="' + esc(x.k) + '"' + (mgOff[x.k] ? ' checked' : '') + '></td><td>' + esc(x.k) + (x.few ? '<div class="meta">件数が少ない</div>' : '') + '</td><td class="n">' + x.n + '</td><td class="n">' + y(x.sales) + '</td>' +
-          '<td class="n" style="' + sg(x.mg) + '">' + y(x.mg) + '<div class="meta">' + pc(x.mgRate === null ? null : x.mgRate / 100) + '</div></td>' +
-          '<td class="n"' + (x.reRate >= 15 ? ' style="color:#B42318;font-weight:700"' : '') + '>' + x.reRate + '%<div class="meta">' + x.reN + '件・' + y(x.reV) + '</div></td>' +
+          '<td class="n" style="' + sg(x.mg) + '">' + y(x.mg) + '<div class="meta">' + (x.mgRate === null ? '―' : x.mgRate + '%') + '</div></td>' +
+          '<td class="n"' + (x.reRate >= 15 ? ' style="color:#B42318;font-weight:700"' : '') + '>' + x.reRate + '%<div class="meta">' + x.reN + '件・' + y(x.reMat) + '</div></td>' +
           '<td class="n">' + (x.perH === null ? '―' : y(x.perH)) + '<div class="meta">' + x.h + '時間</div></td></tr>';
       }).join('') + '</table></div>';
     if (c.any) {
@@ -2552,28 +2557,71 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
         '<tr><td>営業利益率</td><td class="n">' + pc(N.sales ? N.op / N.sales : null) + '</td><td class="n"><b>' + pc(A.sales ? A.op / A.sales : null) + '</b></td><td class="n"></td></tr></table>' +
         '<div class="note">' + (mgFill ? '空いた時間に、残りの修理を1時間あたりの平均で入れられたとして計算しています（お客様が来ることが前提）。' : '空いた時間は埋めない（その分の修理がなくなるだけ）として計算しています。人件費は変わりません。') + '</div></div>';
     }
-    // 5. 値上げ
-    var R0 = N.rate;
-    html += '<div class="h2">一律に値上げしたら</div>';
-    if (R0 === null) html += '<div class="empty">売上がないので計算できません</div>';
+    // 5. 値上げ（修理の値段だけ。ジャンク等の売却はそのまま）
+    html += '<div class="h2">修理を一律に値上げしたら</div>';
+    if (!(N.rs > 0)) html += '<div class="empty">修理の売上がないので計算できません</div>';
     else {
       var losses = [0, 5, 10, 20, 30];
       html += '<div style="overflow-x:auto"><table class="t" style="font-size:12px"><tr><th>値上げ</th>' + losses.map(function (l) { return '<th class="n">客が' + (l ? l + '%減' : '減らない') + '</th>'; }).join('') + '<th class="n">限界利益が今と同じになる客の減り</th></tr>' +
         [5, 10, 15, 20].map(function (p) {
-          var P = p / 100;
+          var P = p / 100, up = N.rs * P;
           return '<tr><td><b>+' + p + '%</b></td>' + losses.map(function (l) {
-            var s = N.sales * (1 + P) * (1 - l / 100), mg = (N.mg + N.sales * P) * (1 - l / 100), op = mg - c.F;
+            var s = (N.rs + up) * (1 - l / 100) + N.junk, mg = (N.mg + up) * (1 - l / 100), op = mg - c.F;
             return '<td class="n"><b style="' + sg(op - N.op) + '">' + y(op) + '</b><div class="meta">売上 ' + y(s) + '</div></td>';
-          }).join('') + '<td class="n"><b>' + pc(P / (R0 + P)) + '</b></td></tr>';
+          }).join('') + '<td class="n"><b>' + pc(N.mg + up > 0 ? up / (N.mg + up) : null) + '</b></td></tr>';
         }).join('') + '</table></div>' +
         '<div class="note">表の数字は値上げ後の営業利益（1か月）。今は ' + y(N.op) + '。緑は今より多い、赤は今より少ない。値上げ分はまるごと限界利益になるので、右の列の割合までなら客が減っても限界利益は今と同じです。どれくらい客が減るかは分からないので、表で幅を見てください。' + (c.any ? '（ラインナップを外した分は入れていません）' : '') + '</div>';
     }
-    // 月ごと
-    html += '<div class="h2">月ごと</div><div style="overflow-x:auto"><table class="t" style="font-size:12px"><tr><th>月</th><th class="n">売上</th><th class="n">限界利益</th><th class="n">率</th><th class="n">営業利益</th></tr>' +
+    // 6. 月ごと（材料費のもと・財務の仕入れ）
+    html += '<div class="h2">月ごと</div><div style="overflow-x:auto"><table class="t" style="font-size:12px"><tr><th>月</th><th class="n">売上</th><th class="n">材料費</th><th class="n">限界利益</th><th class="n">率</th><th class="n">営業利益</th></tr>' +
       d.months.slice().reverse().map(function (m) {
-        return '<tr><td>' + esc(m.ym.replace('-', '/')) + (m.cur ? '<div class="meta">途中</div>' : '') + '</td><td class="n">' + y(m.sales) + '<div class="meta">' + m.n + '件</div></td><td class="n">' + y(m.mg) + '</td><td class="n">' + pc(m.sales ? m.mg / m.sales : null) + '</td><td class="n" style="' + (m.cur ? '' : sg(m.mg - c.F)) + '">' + (m.cur ? '―' : y(m.mg - c.F)) + '</td></tr>';
+        var ed = '<div class="meta">' + (m.src === '棚卸表' ? '棚卸表' + (m.other ? '＋そのほか ' + y(m.other) : '') : 'アプリの見込み') + (m.buy !== null && m.buy !== undefined ? '<br>財務の仕入れ ' + y(m.buy) : '') + '</div>';
+        var tr = '<tr><td>' + ymS(m.ym) + (m.cur ? '<div class="meta">途中</div>' : '') + (m.in12 && !m.cur ? '<div><a href="javascript:void 0" data-mgedit="' + esc(m.ym) + '" style="font-size:11px">財務の仕入れ</a></div>' : '') + '</td>' +
+          '<td class="n">' + y(m.sales) + '<div class="meta">' + m.n + '件' + (m.junk ? '・売却 ' + y(m.junk) : '') + '</div></td><td class="n">' + y(m.mat) + ed + '</td><td class="n">' + y(m.mg) + '</td><td class="n">' + pc(m.sales ? m.mg / m.sales : null) + '</td>' +
+          '<td class="n" style="' + (m.cur ? '' : sg(m.mg - c.F)) + '">' + (m.cur ? '―' : y(m.mg - c.F)) + '</td></tr>';
+        if (m.warns && m.warns.length) tr += '<tr><td colspan="6" class="meta" style="color:#B54708">⚠️ ' + m.warns.map(esc).join('<br>⚠️ ') + '</td></tr>';
+        if (mgEdit === m.ym) tr += '<tr><td colspan="6" style="background:#F5F8FF">' +
+          '<div class="meta" style="margin-bottom:4px">財務ソフトの製造原価の「仕入れ」の金額（税別）を入れると、棚卸表の仕入れ（' + y(m.tanaBuy) + '）との差を「そのほかの材料の仕入れ」にします。差がない月は空のまま。マイナスになってもかまいません（掛けのずれ）。</div>' +
+          '<input type="text" inputmode="numeric" data-mgbuy="1" value="' + (m.buy === null || m.buy === undefined ? '' : m.buy) + '" placeholder="例 1234567" style="width:100%;margin-bottom:4px">' +
+          '<input type="text" data-mgmemo="1" value="' + esc(m.memo || '') + '" placeholder="メモ（掛けのずれ・バスバーなど）" style="width:100%;margin-bottom:4px">' +
+          '<div style="display:flex;gap:6px"><button class="btn" style="margin:0" data-mgsave="' + esc(m.ym) + '">保存</button><button class="btn sub" style="margin:0" data-mgedit="">やめる</button></div></td></tr>';
+        return tr;
       }).join('') + '</table></div>';
-    html += '<div class="note">固定費・人数・1人ふやすときの人件費は「設定」シートの「' + esc(d.keys.labor) + '」「' + esc(d.keys.fixed) + '」「' + esc(d.keys.head) + '」「' + esc(d.keys.add) + '」。変えたら下の「計算し直す」。</div>';
+    // 7. 生産性（12/17d〜）：組んだユニット（修理＋再販用・ジャンク用）を、人数・勤怠の時間で割る。先月とくらべる
+    (function () {
+      var ms = d.months.filter(function (m) { return !m.cur; });
+      if (!ms.length) return;
+      var L = d.labor || 0;
+      var pv = function (m) {
+        var b = (m.rep || 0) + (m.rs || 0);
+        return { b: b, perP: m.people ? b / m.people : null, hPer: m.hours && b ? m.hours / b : null, lPer: b ? L / b : null,
+          mgP: m.people ? m.mg / m.people : null, mgH: m.hours ? m.mg / m.hours : null };
+      };
+      var arrow = function (a, b, upGood) { if (a === null || b === null || !b) return ''; var r = (a - b) / Math.abs(b); if (Math.abs(r) < 0.02) return ' <span class="meta">→</span>'; var good = upGood ? r > 0 : r < 0; return ' <span style="font-size:11px;color:' + (good ? '#2E7D4F' : '#B42318') + '">' + (r > 0 ? '↑' : '↓') + Math.round(Math.abs(r) * 100) + '%</span>'; };
+      var f1 = function (v) { return v === null ? '―' : (Math.round(v * 10) / 10).toString(); };
+      html += '<div class="h2">生産性（月ごと・先月とくらべて）</div><div style="overflow-x:auto"><table class="t" style="font-size:12px"><tr><th>月</th><th class="n">組んだ台数</th><th class="n">人数・時間</th><th class="n">1人あたり台数</th><th class="n">1台あたり時間</th><th class="n">1台あたり人件費</th><th class="n">1人あたり限界利益</th><th class="n">1時間あたり限界利益</th></tr>';
+      var rows = ms.slice().reverse();
+      rows.forEach(function (m, i) {
+        var a = pv(m), b = rows[i + 1] ? pv(rows[i + 1]) : null;
+        html += '<tr><td>' + ymS(m.ym) + '</td><td class="n">' + a.b + '<div class="meta">修理 ' + (m.rep || 0) + '・再販用 ' + (m.rs || 0) + '</div></td>' +
+          '<td class="n">' + (m.people ? m.people + '人' : '―') + '<div class="meta">' + (m.hours ? Math.round(m.hours) + '時間' : '勤怠なし') + '</div></td>' +
+          '<td class="n">' + f1(a.perP) + (b ? arrow(a.perP, b.perP, true) : '') + '</td>' +
+          '<td class="n">' + f1(a.hPer) + (b ? arrow(a.hPer, b.hPer, false) : '') + '</td>' +
+          '<td class="n">' + y(a.lPer) + (b ? arrow(a.lPer, b.lPer, false) : '') + '</td>' +
+          '<td class="n">' + y(a.mgP) + (b ? arrow(a.mgP, b.mgP, true) : '') + '</td>' +
+          '<td class="n">' + y(a.mgH) + (b ? arrow(a.mgH, b.mgH, true) : '') + '</td></tr>';
+      });
+      html += '</table></div><div class="note">組んだ台数＝修理（再修理もふくむ）＋再販用ユニットに組んだ台数（検査しないでそのまま再販用にした分はのぞく）。人数・時間は勤怠から（アプリで勤怠を付けている月だけ。やめた人は数えない）。1台あたり人件費＝「設定」の人件費（1か月）÷ 組んだ台数。限界利益は上の「月ごと」の数字（棚卸表が締まっていない月はアプリの見込み）。矢印は先月とくらべて、緑がよくなった・赤が悪くなった。</div>';
+    })();
+    // 8. 修理担当ごと（直近12か月）
+    if (d.staff && d.staff.length) {
+      html += '<div class="h2">修理担当ごと（直近12か月）</div><div style="overflow-x:auto"><table class="t" style="font-size:12px"><tr><th>修理担当</th><th class="n">件数</th><th class="n">売上</th><th class="n">限界利益</th><th class="n">限界利益率</th><th class="n">再修理率</th><th class="n">1時間あたり</th></tr>' +
+        d.staff.map(function (x) {
+          return '<tr><td>' + esc(x.k) + '</td><td class="n">' + x.n + '</td><td class="n">' + y(x.sales) + '</td><td class="n">' + y(x.mg) + '</td><td class="n"><b>' + (x.mgRate === null ? '―' : x.mgRate + '%') + '</b></td>' +
+            '<td class="n"' + (x.reRate >= 15 ? ' style="color:#B42318;font-weight:700"' : '') + '>' + x.reRate + '%</td><td class="n">' + (x.perH === null ? '―' : y(x.perH)) + '<div class="meta">' + x.h + '時間</div></td></tr>';
+        }).join('') + '</table></div><div class="note">受注進捗の「修理担当」ごと。2人で担当した修理は半分ずつ。限界利益はラインナップと同じ決まり（棚卸表とのならしを、中古のモジュールの本数で割り振ったあと）。値段は担当が決めるものではないので、率のちがいは車種・保証プランの組み合わせの差が大きいことに気をつけてください。</div>';
+    }
+    html += '<div class="note">棚卸表の数字は、棚卸表の自動記入（お店のPC）が送ってきます。ファイル名に「完了」が付いた月だけ使います。シート「' + esc(d.keys.tana) + '」。固定費・そのほかの変動費・人数・1人ふやすときの人件費は「設定」シートの「' + esc(d.keys.labor) + '」「' + esc(d.keys.fixed) + '」「' + esc(d.keys.varPct) + '」「' + esc(d.keys.head) + '」「' + esc(d.keys.add) + '」。変えたら下の「計算し直す」。</div>';
     html += '<button class="btn sub" data-mgfresh="1">計算し直す</button>';
     var sc = window.scrollY;
     $('main').innerHTML = html;
@@ -2587,6 +2635,17 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   });
   document.addEventListener('click', function (e) {
     if (location.hash !== '#/mgmt' || !mgData) return;
+    var ed = e.target.closest('[data-mgedit]');
+    if (ed) { e.preventDefault(); mgEdit = ed.getAttribute('data-mgedit') || null; renderMgmt(); return; }
+    var sv = e.target.closest('[data-mgsave]');
+    if (sv) {
+      var ym = sv.getAttribute('data-mgsave'), bi = $('main').querySelector('[data-mgbuy]'), mi = $('main').querySelector('[data-mgmemo]');
+      var buy = String(bi ? bi.value : '').replace(/[,，¥円\s]/g, '').replace(/[０-９]/g, function (ch) { return String.fromCharCode(ch.charCodeAt(0) - 65248); }).replace(/^[−ー－]/, '-');
+      if (buy !== '' && !/^-?\d+(\.\d+)?$/.test(buy)) { toast('金額は数字で入れてください'); return; }
+      loading(true);
+      call('mgmtTana', { ym: ym, buy: buy, memo: mi ? mi.value : '' }).then(function (d) { mgData = d; mgEdit = null; renderMgmt(); okToast('保存しました'); }).catch(function (er) { toast(er.message); }).then(function () { loading(false); });
+      return;
+    }
     var pk = e.target.closest('[data-mgpick]');
     if (pk) {
       var how = pk.getAttribute('data-mgpick'), tot = { mg: 0, h: 0 };
