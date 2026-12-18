@@ -491,7 +491,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-18b';
+  var SCREEN_VERSION = '2026-12-18d';
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
   var IN_GAS = !!(window.google && google.script && google.script.run);
@@ -2520,6 +2520,15 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       '<tr><td>売上が何％落ちても黒字か</td><td class="n"><b style="' + sg(N.safe) + '">' + (N.safe === null ? '―' : N.safe >= 0 ? pc(N.safe) + ' まで' : '今すでに赤字') + '</b></td></tr></table>' +
       '<div class="note">材料費は棚卸表の「月初＋中古・新品・バスバーの仕入れ − 月末」（締めた月）＋そのほかの材料の仕入れ。ジャンク等の売却の原価も材料費に入っているので、売却も売上に入れています。人件費は少人数で固定なので固定費。' +
       '参考：戻り分（使われた分＋棚にある見込み）は月 ' + y(T.cr / c.M) + '。材料費に入っているので、限界利益には足していません。</div></div>';
+    // 1b. システムの費用（12/18c〜・店長・管理者だけ。毎朝 Cloudflare・ドライブの使った量から月末の見込み）
+    if (d.cost) {
+      var cs = d.cost.items || [], tot = cs.filter(function (x) { return x.key === 'total'; })[0];
+      html += '<div class="card"><div class="row1"><span class="no">💴 システムの費用（' + ymS(d.cost.ym) + '・月末の見込み）</span><span class="date">' + (tot ? '約' + y(tot.yen) : 'まだ') + '</span></div>' +
+        (cs.length ? '<table class="t" style="font-size:12px">' + cs.filter(function (x) { return x.key !== 'total'; }).map(function (x) {
+          return '<tr><td>' + esc(x.name) + (x.note ? '<div class="meta">' + esc(x.note) + '</div>' : '') + '</td><td class="n">' + (x.pct === null ? '' : '<b style="' + (x.pct >= 100 ? 'color:#B42318' : x.pct >= 80 ? 'color:#B54708' : '') + '">' + x.pct + '%</b><div class="meta">ふくまれる量の</div>') + '</td><td class="n">' + y(x.yen) + '</td></tr>';
+        }).join('') + '</table>' : '<div class="meta">まだ確かめていません（毎朝1回）</div>') +
+        '<div class="note">先月 ' + (d.cost.prevTotal === null ? '―' : '約' + y(d.cost.prevTotal)) + '。ふくまれる量の80%をこえる見込み・合計が ' + y(d.cost.limit) + ' をこえる見込み・先月の1.5倍の見込みになったら、店長・管理者のアプリに知らせます。' + (tot && tot.note ? '<br>⚠️ ' + esc(tot.note) : '') + '</div></div>';
+    }
     // 2. 売上が落ちたら
     html += '<div class="card"><div class="row1"><span class="no">📉 売上が落ちたら（限界利益率が今のまま）</span></div><table class="t" style="font-size:13px"><tr><th>売上</th><th class="n">売上／月</th><th class="n">営業利益</th><th class="n">利益率</th></tr>' +
       [0, 5, 10, 15, 20, 30].map(function (k) { var s = N.sales * (1 - k / 100), op = s * N.rate - c.F; return '<tr><td>' + (k ? '−' + k + '%' : '今') + '</td><td class="n">' + y(s) + '</td><td class="n" style="' + sg(op) + '">' + y(op) + '</td><td class="n">' + pc(s ? op / s : null) + '</td></tr>'; }).join('') + '</table>' +
