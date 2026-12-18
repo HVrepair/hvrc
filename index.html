@@ -530,7 +530,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-19e';
+  var SCREEN_VERSION = '2026-12-19f';
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
   var IN_GAS = !!(window.google && google.script && google.script.run);
@@ -1291,7 +1291,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     else if (h === '#/kg') openKg();
     else if (h === '#/etc') openEtc();
     else if (h === '#/find') openFind();
-    else if (h === '#/obd') openObd(); // 診断（OBD2・探索モード。12/19e〜）
+    else if (h === '#/obd' || h.indexOf('#/obd/') === 0) openObd(decodeURIComponent(h.slice(6))); // 診断（OBD2。12/19e〜・12/19f：修理の画面から）
     else if (h === '#/cal' || h.indexOf('#/cal/') === 0) openCal(h.slice(6));
     else loadList(false);
   }
@@ -1708,7 +1708,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   //   読むだけ：送れる命令は AT・01・03・07・09（VIN の 0902 はのぞく）・0A・21・22 だけ（この画面には自由に打つ欄はない）
   //   iPhone の Safari は Web Bluetooth がないので、Bluefy で開く
   // ============================================================
-  var OBD = { dev: null, wr: null, nt: null, svc: '', buf: '', wait: null, busy: false, stop: false, log: [], car: '30プリウス', km: '', when: 'READYにした直後', memo: '', prog: '', t0: 0, saved: null, list: null, skip: true, msg: '' };
+  var OBD = { key: '', no: '', dev: null, wr: null, nt: null, svc: '', buf: '', wait: null, busy: false, stop: false, log: [], car: '30プリウス', km: '', when: 'READYにした直後', memo: '', prog: '', t0: 0, saved: null, list: null, skip: true, msg: '' };
   var OBD_SVCS = [ // ELM327 互換でよくある組み合わせ（サービス・書く・通知）
     { s: 0xfff0, w: 0xfff2, n: 0xfff1 }, { s: 0xffe0, w: 0xffe1, n: 0xffe1 }, { s: 0x18f0, w: 0x2af1, n: 0x2af0 },
     { s: 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', w: 'bef8d6c9-9c21-4c9e-b632-bd58c1009f9f', n: 'bef8d6c9-9c21-4c9e-b632-bd58c1009f9f' }];
@@ -1823,7 +1823,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   }
   /** 全文（Claude に貼る形） */
   function obdText() {
-    var h = '# HVRC 診断の記録（探索モード）\n車種：' + OBD.car + '／メーター：' + (OBD.km || '?') + ' km／いつ：' + OBD.when + (OBD.memo ? '／メモ：' + OBD.memo : '') +
+    var h = '# HVRC 診断の記録（探索モード）\n' + (OBD.no ? '修理：' + OBD.no + '\n' : '') + '車種：' + OBD.car + '／メーター：' + (OBD.km || '?') + ' km／いつ：' + OBD.when + (OBD.memo ? '／メモ：' + OBD.memo : '') +
       '\nアダプタ：' + ((OBD.dev && OBD.dev.name) || '') + '／入口：' + OBD.svc + '\n記録した日時：' + new Date(OBD.t0 || Date.now()).toLocaleString('ja-JP') + '\n画面：' + SCREEN_VERSION + '\n---\n経過ms\t送った\t返事\t待ったms\tメモ\n';
     return h + OBD.log.map(function (x) { return [x.t, x.cmd, String(x.res).replace(/\n/g, ' | '), x.ms, x.note].join('\t'); }).join('\n') + '\n';
   }
@@ -1837,21 +1837,37 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     if (!OBD.log.length) { toast('記録がありません'); return; }
     obdReadForm();
     loading(true);
-    call('obdSave', { car: OBD.car, km: OBD.km, when: OBD.when, memo: OBD.memo, adapter: ((OBD.dev && OBD.dev.name) || '') + ' ' + OBD.svc, n: OBD.log.length,
+    call('obdSave', { key: OBD.key, car: OBD.car, km: OBD.km, when: OBD.when, memo: OBD.memo, adapter: ((OBD.dev && OBD.dev.name) || '') + ' ' + OBD.svc, n: OBD.log.length,
       hit: OBD.log.filter(function (x) { return /^2[12]/.test(x.cmd) && /[0-9A-F]{2}\s?[0-9A-F]{2}/.test(x.res) && !/NO DATA|7F/.test(x.res); }).length, text: obdText() })
       .then(function (r) { OBD.saved = r; OBD.list = null; okToast('保存しました（' + r.id + '）'); renderObd(); })
       .catch(function (e) { toast(e.message + '（記録はこの端末に残っています。電波のある所でもう一度「保存」）'); })
       .then(function () { loading(false); });
   }
-  function openObd() {
-    setNav('#/me', '#/me');
-    $('title').textContent = '診断（OBD2）';
+  /** 車種（受注の車種型式から） */
+  function obdCarOf(model) {
+    var m = String(model || '').normalize('NFKC').toUpperCase();
+    if (/ZVW3[05]|30プリ|プリウス.*30/.test(m)) return '30プリウス';
+    if (/NHP10|アクア/.test(m)) return 'アクア';
+    if (/AWS21|ARS21|GRS21|クラウン/.test(m)) return '210クラウン';
+    return 'そのほか';
+  }
+  function openObd(key) {
+    key = key || '';
+    if (key !== OBD.key) { // 別の修理：車のことを入れ直す（記録はこの修理の分から）
+      OBD.key = key; OBD.list = null; OBD.log = []; OBD.saved = null; OBD.prog = ''; OBD.memo = '';
+      var o = key ? ((current && current.key === key) ? current : orderMemGet(key)) : null;
+      OBD.no = o ? o.no : (key.split('/')[1] || '');
+      if (o) { OBD.car = obdCarOf(o.model); OBD.km = o.mileage === '' || o.mileage === null || o.mileage === undefined ? '' : String(o.mileage); }
+    }
+    setNav('#/list', key ? '#/order/' + encodeURIComponent(key) : '#/list');
+    $('title').textContent = '診断（OBD2）' + (OBD.no ? '　' + OBD.no : '');
     renderObd();
-    if (!OBD.list) call('obdList').then(function (d) { OBD.list = d.list || []; if (location.hash === '#/obd') renderObd(); }).catch(function () { OBD.list = []; });
+    if (!OBD.list) call('obdList', { key: key }).then(function (d) { OBD.list = d.list || []; if (location.hash.indexOf('#/obd') === 0) renderObd(); }).catch(function () { OBD.list = []; });
   }
   function renderObd() {
-    if (location.hash !== '#/obd') return;
-    var html = '';
+    if (location.hash.indexOf('#/obd') !== 0) return;
+    var html = OBD.key ? '<div class="meta" style="margin-bottom:8px">修理 <a href="#/order/' + encodeURIComponent(OBD.key) + '"><b>' + esc(OBD.no) + '</b></a> の診断として残します</div>'
+      : '<div class="meta" style="margin-bottom:8px">修理に紐づけない診断（ためし）。修理の診断は、修理の画面の「🩺 診断機で読む」から</div>';
     if (!navigator.bluetooth) {
       html += '<div class="warnbox">この画面は <b>Bluefy</b>（App Store の無料のブラウザ）で開いてください。iPhone の Safari では診断機につなげません。<div class="meta" style="margin-top:6px">Bluefy で下のアドレスを開くと、ログインし直しになります（いつものログインIDとパスワード）。ほかの画面は今までどおり Safari・ホーム画面のアイコンで。</div></div>' +
         '<div class="card"><div class="meta">この画面のアドレス</div><div style="word-break:break-all;font-size:13px;margin:6px 0">' + esc(location.href) + '</div><button class="btn" data-obdurl="1">アドレスをコピー</button></div>';
@@ -1881,16 +1897,16 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     }
     // 保存した記録
     var L = OBD.list;
-    html += '<div class="h2">保存した記録</div>' + (!L ? '<div class="meta">読み込み中…</div>' : !L.length ? '<div class="empty">まだありません</div>' :
+    html += '<div class="h2">' + (OBD.key ? 'この修理の記録' : '保存した記録') + '</div>' + (!L ? '<div class="meta">読み込み中…</div>' : !L.length ? '<div class="empty">まだありません</div>' :
       L.map(function (x) {
-        return '<div class="card"><div class="row1"><span class="no">' + esc(x.car) + '・' + esc(x.km ? x.km + ' km' : '') + '</span><span class="date">' + esc(x.at) + '</span></div>' +
+        return '<div class="card"><div class="row1"><span class="no">' + (x.no && !OBD.key ? esc(x.no) + '・' : '') + esc(x.car) + (x.km ? '・' + esc(x.km) + ' km' : '') + '</span><span class="date">' + esc(x.at) + '</span></div>' +
           '<div class="meta">' + esc(x.when) + (x.memo ? '・' + esc(x.memo) : '') + '・' + esc(x.who) + '・' + x.n + '行（21・22 の返事 ' + x.hit + '）</div>' +
           '<button type="button" class="mini" data-obdget="' + esc(x.id) + '">全文をコピー</button></div>';
       }).join(''));
     $('main').innerHTML = html;
   }
   document.addEventListener('click', function (e) {
-    if (location.hash !== '#/obd') return;
+    if (location.hash.indexOf('#/obd') !== 0) return;
     var t = e.target;
     if (t.closest('[data-obdurl]')) { obdCopy(location.href); return; }
     if (t.closest('[data-obdcon]')) { obdReadForm(); obdConnect(); return; }
@@ -1902,7 +1918,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     var g = t.closest('[data-obdget]');
     if (g) { loading(true); call('obdGet', { id: g.getAttribute('data-obdget') }).then(function (d) { obdCopy(d.text); }).catch(function (er) { toast(er.message); }).then(function () { loading(false); }); }
   });
-  document.addEventListener('change', function (e) { if (location.hash === '#/obd' && e.target.id && e.target.id.indexOf('obd_') === 0) obdReadForm(); });
+  document.addEventListener('change', function (e) { if (location.hash.indexOf('#/obd') === 0 && e.target.id && e.target.id.indexOf('obd_') === 0) obdReadForm(); });
 
   // ---- PC の画面（12/19a〜）：マウスで使う広い画面のときだけ body に pc。受注を開くと左に一覧（split） ----
   var PC_MQ = window.matchMedia ? window.matchMedia('(min-width: 1000px) and (hover: hover) and (pointer: fine)') : null;
@@ -4312,6 +4328,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       (d.mileageCol ? '<div class="meta" id="oMileBox">' + mileHtml(d) + '</div>' : '') +
       (d.phone || d.phoneCol ? '<div class="meta">電話番号：' + (d.phone ? telLink(d.phone, true) : '<b>未入力</b>') + (d.phoneCol ? ' <button type="button" class="mini" data-telfix="1">' + (d.phone ? '直す' : '入れる') + '</button>' : '') + '</div>' : '') +
       (d.plate ? '<div class="meta">車のナンバー：<b>' + esc(d.plate) + '</b></div>' : '') +
+      (d.kind !== 'その他' ? '<div class="meta">🩺 <a href="#/obd/' + encodeURIComponent(d.key) + '">診断機で読む（OBD2）</a></div>' : '') + // 12/19f
       (d.memo ? '<div class="memobox">📝 ' + esc(d.memo).replace(/\n/g, '<br>') + ' <button type="button" class="mini" data-memoadd="1">メモを足す</button></div>' : '<div class="meta">📝 メモ <button type="button" class="mini" data-memoadd="1">メモを足す</button></div>') +
       bizSignHtml(d) + obOrderHtml(d) +
       (d.trip && !d.rerepair && d.kind !== 'その他' ? '<div class="meta">出張費：<b>' + (d.tripFee ? '¥' + Number(d.tripFee).toLocaleString() : 'まだ入っていません') + '</b>' +
@@ -5948,7 +5965,6 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     if (d.koguchi) html += '<a class="card tap" href="#/kg" style="display:block;text-decoration:none;color:inherit"><div class="row1"><span class="no">小口現金</span><span class="date">入れる・見る ›</span></div><div class="meta">修理以外の出金（ガソリン代・文具など）・入金を入れる</div></a>';
     var boss = d.role === '店長' || d.role === '管理者';
     if (boss) html += '<a class="card tap" href="#/tags" style="display:block;text-decoration:none;color:inherit"><div class="row1"><span class="no">🏷 スタッフのタグ（修理・製造・営業）・自宅の住所</span><span class="date">変える ›</span></div><div class="meta">受けられるかの判定・修理担当・検査・営業の予定の担当に使います（店長・管理者だけ）</div></a>';
-    html += '<a class="card tap" href="#/obd" style="display:block;text-decoration:none;color:inherit"><div class="row1"><span class="no">🩺 診断（OBD2・記録をとる）</span><span class="date">開く ›</span></div><div class="meta">お客様の車のエラーコード・ブロック電圧などを、診断機（Veepeak）で読んで記録します。iPhone は Bluefy で開きます</div></a>';
     html += '<a class="card tap" href="#/mgmt" style="display:block;text-decoration:none;color:inherit"><div class="row1"><span class="no">📊 経営の試算</span><span class="date">見る ›</span></div><div class="meta">限界利益率・採用可能ライン・ラインナップを外したら・値上げしたら・毎月の所感（スタッフ全員）</div></a>';
     if (boss) html += '<div class="btns two"><a href="#/stats">売上・件数の集計</a><a href="#/profit">粗利と品質</a><a href="#/kt" class="alt">みんなの勤怠・休み</a></div>';
     else if (d.canStats) html += '<div class="btns two"><a href="#/stats">売上・件数の集計</a><a href="#/profit">粗利と品質</a></div>';
