@@ -491,7 +491,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-17d';
+  var SCREEN_VERSION = '2026-12-18b';
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
   var IN_GAS = !!(window.google && google.script && google.script.run);
@@ -2498,7 +2498,14 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     if (!d.labor) warn.push('「設定」の「' + esc(d.keys.labor) + '」が 0 です');
     if (!d.fixedOther) warn.push('「設定」の「' + esc(d.keys.fixed) + '」が 0 です（家賃・光熱費・車両・リースなど。入れると営業利益が正しくなります）');
     if (T.tanaN < c.M) warn.push('材料費を棚卸表から出せたのは ' + T.tanaN + 'か月／' + c.M + 'か月です。のこりはアプリの見込み（下の「月ごと」）');
-    if (warn.length) html += '<div class="card" style="border-left:6px solid #B54708"><div class="meta">⚠️ ' + warn.join('<br>⚠️ ') + '</div></div>';
+    if (warn.length && d.canEdit) html += '<div class="card" style="border-left:6px solid #B54708"><div class="meta">⚠️ ' + warn.join('<br>⚠️ ') + '</div></div>';
+    // 0. アプリからの所感（12/18b〜。毎朝、先月の分を作る。月次報告書にも入る）
+    var nts = d.notes || [];
+    if (nts.length) {
+      var nt = function (x) { return esc(x.text).replace(/\n/g, '<br>'); };
+      html += '<div class="card" style="border-left:6px solid #175CD3"><div class="row1"><span class="no">📝 アプリからの所感（' + ymS(nts[0].ym) + '）</span><span class="date">' + (nts[0].final ? '確定' : '棚卸表が締まるまで毎朝書き直し') + '</span></div><div style="font-size:14px;line-height:1.7">' + nt(nts[0]) + '</div>' +
+        (nts.length > 1 ? '<details style="margin-top:8px"><summary class="meta">前の月の所感</summary>' + nts.slice(1, 12).map(function (x) { return '<div style="margin-top:8px"><b>' + ymS(x.ym) + '</b><div style="font-size:13px;line-height:1.6">' + nt(x) + '</div></div>'; }).join('') + '</details>' : '') + '</div>';
+    }
     // 1. いまの姿
     html += '<div class="card"><div class="row1"><span class="no">いまの姿（1か月の平均）</span></div><table class="t" style="font-size:14px">' +
       '<tr><td>売上<div class="meta">修理 ' + y(N.rs) + '＋ジャンク等の売却 ' + y(N.junk) + '</div></td><td class="n"><b>' + y(N.sales) + '</b><div class="meta">修理 ' + (Math.round(N.n * 10) / 10) + '件／月</div></td></tr>' +
@@ -2574,9 +2581,9 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     }
     // 6. 月ごと（材料費のもと・財務の仕入れ）
     html += '<div class="h2">月ごと</div><div style="overflow-x:auto"><table class="t" style="font-size:12px"><tr><th>月</th><th class="n">売上</th><th class="n">材料費</th><th class="n">限界利益</th><th class="n">率</th><th class="n">営業利益</th></tr>' +
-      d.months.slice().reverse().map(function (m) {
+      d.months.filter(function (m) { return m.in12 || m.cur; }).reverse().map(function (m) {
         var ed = '<div class="meta">' + (m.src === '棚卸表' ? '棚卸表' + (m.other ? '＋そのほか ' + y(m.other) : '') : 'アプリの見込み') + (m.buy !== null && m.buy !== undefined ? '<br>財務の仕入れ ' + y(m.buy) : '') + '</div>';
-        var tr = '<tr><td>' + ymS(m.ym) + (m.cur ? '<div class="meta">途中</div>' : '') + (m.in12 && !m.cur ? '<div><a href="javascript:void 0" data-mgedit="' + esc(m.ym) + '" style="font-size:11px">財務の仕入れ</a></div>' : '') + '</td>' +
+        var tr = '<tr><td>' + ymS(m.ym) + (m.cur ? '<div class="meta">途中</div>' : '') + (m.in12 && !m.cur && d.canEdit ? '<div><a href="javascript:void 0" data-mgedit="' + esc(m.ym) + '" style="font-size:11px">財務の仕入れ</a></div>' : '') + '</td>' +
           '<td class="n">' + y(m.sales) + '<div class="meta">' + m.n + '件' + (m.junk ? '・売却 ' + y(m.junk) : '') + '</div></td><td class="n">' + y(m.mat) + ed + '</td><td class="n">' + y(m.mg) + '</td><td class="n">' + pc(m.sales ? m.mg / m.sales : null) + '</td>' +
           '<td class="n" style="' + (m.cur ? '' : sg(m.mg - c.F)) + '">' + (m.cur ? '―' : y(m.mg - c.F)) + '</td></tr>';
         if (m.warns && m.warns.length) tr += '<tr><td colspan="6" class="meta" style="color:#B54708">⚠️ ' + m.warns.map(esc).join('<br>⚠️ ') + '</td></tr>';
@@ -2589,7 +2596,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       }).join('') + '</table></div>';
     // 7. 生産性（12/17d〜）：組んだユニット（修理＋再販用・ジャンク用）を、人数・勤怠の時間で割る。先月とくらべる
     (function () {
-      var ms = d.months.filter(function (m) { return !m.cur; });
+      var ms = d.months.filter(function (m) { return !m.cur && m.in12; });
       if (!ms.length) return;
       var L = d.labor || 0;
       var pv = function (m) {
@@ -2622,7 +2629,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
         }).join('') + '</table></div><div class="note">受注進捗の「修理担当」ごと。2人で担当した修理は半分ずつ。限界利益はラインナップと同じ決まり（棚卸表とのならしを、中古のモジュールの本数で割り振ったあと）。値段は担当が決めるものではないので、率のちがいは車種・保証プランの組み合わせの差が大きいことに気をつけてください。</div>';
     }
     html += '<div class="note">棚卸表の数字は、棚卸表の自動記入（お店のPC）が送ってきます。ファイル名に「完了」が付いた月だけ使います。シート「' + esc(d.keys.tana) + '」。固定費・そのほかの変動費・人数・1人ふやすときの人件費は「設定」シートの「' + esc(d.keys.labor) + '」「' + esc(d.keys.fixed) + '」「' + esc(d.keys.varPct) + '」「' + esc(d.keys.head) + '」「' + esc(d.keys.add) + '」。変えたら下の「計算し直す」。</div>';
-    html += '<button class="btn sub" data-mgfresh="1">計算し直す</button>';
+    if (d.canEdit) html += '<button class="btn sub" data-mgfresh="1">計算し直す</button>';
     var sc = window.scrollY;
     $('main').innerHTML = html;
     window.scrollTo(0, sc);
@@ -2974,6 +2981,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     var a0 = d.ahead[0], a1 = d.ahead[1];
     var TX = d.tax || '税込', TXL = '（' + TX + '）';
     var html = '<div class="note">' + esc(d.at) + ' 時点（3時間ごとに読み直し。すぐ読み直すときは「更新」）。<b>この画面の金額は' + TX + '</b>' + (TX === '税別' ? '（受注シートの金額（税込）を1.1で割っています。その他（A番号）・ジャンクの売却も税別）' : '（受注シートの金額のまま）') + '。件数・売上・予想は「修理（バッテリー交換）」の分。キャンセル・再修理（0円）は入れていません。「全部の売上」＝修理＋その他（A番号）＋ジャンクの売却</div>';
+    html += '<a class="btn" href="#/mgmt" style="display:block;text-align:center;text-decoration:none;margin-bottom:8px">📊 経営の試算（限界利益・営業利益・生産性・毎月の所感）</a>';
     html += '<a class="btn sub" href="#/profit" style="display:block;text-align:center;text-decoration:none;margin-bottom:8px">粗利と品質（再修理のふり返り）を見る</a>';
     html += '<a class="btn sub" href="#/pace" style="display:block;text-align:center;text-decoration:none;margin-bottom:8px">🏭 製造のペース（8時間で何台作れるか・どこに時間がかかっているか）</a>';
     html += '<a class="btn sub" href="#/inv/impr" style="display:block;text-align:center;text-decoration:none;margin-bottom:8px">🔬 インピーダンスの一致率と修理のその後（研究用）</a>';
@@ -5539,7 +5547,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     if (d.koguchi) html += '<a class="card tap" href="#/kg" style="display:block;text-decoration:none;color:inherit"><div class="row1"><span class="no">小口現金</span><span class="date">入れる・見る ›</span></div><div class="meta">修理以外の出金（ガソリン代・文具など）・入金を入れる</div></a>';
     var boss = d.role === '店長' || d.role === '管理者';
     if (boss) html += '<a class="card tap" href="#/tags" style="display:block;text-decoration:none;color:inherit"><div class="row1"><span class="no">🏷 スタッフのタグ（修理・製造・営業）・自宅の住所</span><span class="date">変える ›</span></div><div class="meta">受けられるかの判定・修理担当・検査・営業の予定の担当に使います（店長・管理者だけ）</div></a>';
-    if (boss) html += '<a class="card tap" href="#/mgmt" style="display:block;text-decoration:none;color:inherit"><div class="row1"><span class="no">📊 経営の試算</span><span class="date">見る ›</span></div><div class="meta">限界利益率・採用可能ライン・ラインナップを外したら・値上げしたら（店長・管理者だけ）</div></a>';
+    html += '<a class="card tap" href="#/mgmt" style="display:block;text-decoration:none;color:inherit"><div class="row1"><span class="no">📊 経営の試算</span><span class="date">見る ›</span></div><div class="meta">限界利益率・採用可能ライン・ラインナップを外したら・値上げしたら・毎月の所感（スタッフ全員）</div></a>';
     if (boss) html += '<div class="btns two"><a href="#/stats">売上・件数の集計</a><a href="#/profit">粗利と品質</a><a href="#/kt" class="alt">みんなの勤怠・休み</a></div>';
     else if (d.canStats) html += '<div class="btns two"><a href="#/stats">売上・件数の集計</a><a href="#/profit">粗利と品質</a></div>';
     if (boss) html += '<div class="card" style="display:flex;align-items:center;gap:10px"><div style="flex:1"><b>集計・粗利をスタッフにも見せる</b><div class="meta">売上・件数の集計、粗利と品質、入札の目安、おすすめのプランの金額</div></div>' +
