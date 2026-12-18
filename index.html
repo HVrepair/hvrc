@@ -445,6 +445,39 @@
   .sheet p { white-space: pre-wrap; }
   .verwarn { background: #FDECEA; color: #B42318; font-size: 13px; font-weight: 700; padding: 8px 12px; padding-top: calc(8px + env(safe-area-inset-top)); }
   #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(243,244,241,.7); z-index: 40; font-size: 15px; color: var(--sub); }
+  /* PC の画面（12/19a〜）：マウスで使う広い画面（幅 1000px 以上）のときだけ。スマホ・iPad は今までどおり
+     左に縦のメニュー・中身を広く・受注は左に一覧／右に中身の2列 */
+  .pconly { display: none !important; }
+  body.pc .pconly { display: block !important; }
+  body.pc .pconly.hidden { display: none !important; }
+  body.pc #app { padding-left: 176px; }
+  body.pc header.bar { padding: 10px 24px; }
+  body.pc nav.tabbar { top: 0; bottom: 0; left: 0; right: auto; width: 176px; flex-direction: column; border-top: none; border-right: 1px solid var(--line);
+    padding: 0 0 12px; overflow-y: auto; }
+  body.pc nav.tabbar .pclogo { display: block !important; background: var(--navy); color: #fff; font-weight: 700; font-size: 16px; padding: 0 18px; line-height: var(--hdr, 56px); height: var(--hdr, 56px); margin-bottom: 8px; }
+  body.pc nav.tabbar button { flex: none; text-align: left; padding: 11px 20px; font-size: 15px; }
+  body.pc nav.tabbar button.on { box-shadow: inset 4px 0 0 var(--blue); background: var(--blue-l); }
+  body.pc nav.tabbar .pcsep { display: block !important; border-top: 1px solid var(--line); margin: 8px 14px; }
+  body.pc main { max-width: 960px; padding: 18px 28px 48px; }
+  body.pc.pcw main { max-width: 1440px; }
+  body.pc .tiles { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+  body.pc .btns { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+  body.pc .listgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+  body.pc .listgrid .card { margin-bottom: 0; }
+  body.pc .tabs { flex-wrap: wrap; overflow-x: visible; }
+  body.pc table.t { font-size: 13px; }
+  #pcWrap { display: block; }
+  #side { display: none; }
+  body.pc.split #pcWrap { display: flex; align-items: flex-start; }
+  body.pc.split #side { display: block; position: sticky; top: var(--hdr, 56px); width: 360px; flex: none; height: calc(100vh - var(--hdr, 56px)); overflow-y: auto;
+    padding: 12px 12px 24px; border-right: 1px solid var(--line); background: #EDEFEA; }
+  body.pc.split main { flex: 1; min-width: 0; margin: 0; max-width: 860px; }
+  #side .card { padding: 9px 11px; margin-bottom: 8px; }
+  #side .card .name { font-size: 15px; }
+  #side .card.cur { border: 2px solid var(--blue); background: var(--blue-l); }
+  #side .tabs .tab { font-size: 13px; padding: 5px 9px; }
+  #side .sidetop { display: flex; gap: 6px; margin-bottom: 8px; }
+  #side .sidetop a { flex: 1; text-align: center; font-size: 13px; padding: 8px 4px; border-radius: 8px; background: #fff; border: 1px solid var(--line); color: var(--blue); text-decoration: none; }
 </style>
 </head>
 <body>
@@ -472,8 +505,8 @@
     <button id="lang" data-notr style="margin-right:6px;padding:6px 8px">🌐</button>
     <button id="reload">更新</button>
   </header>
-  <main id="main"></main>
-  <nav class="tabbar"><button data-nav="#/list">修理</button><button data-nav="#/cal">予定</button><button data-nav="#/inv">在庫</button><button data-nav="#/me">マイページ</button></nav>
+  <div id="pcWrap"><aside id="side"></aside><main id="main"></main></div>
+  <nav class="tabbar"><div class="pclogo" style="display:none">HVRC 業務</div><button data-nav="#/list">修理</button><button data-nav="#/cal">予定</button><button data-nav="#/inv">在庫</button><button data-nav="#/me">マイページ</button><div class="pcsep" style="display:none"></div><button class="pconly" data-nav="#/mgmt">経営の試算</button><button class="pconly pcboss" data-nav="#/stats">売上・件数の集計</button><button class="pconly pcboss" data-nav="#/profit">粗利と品質</button><button class="pconly" data-nav="#/find">過去の修理をさがす</button><button class="pconly" data-nav="#/new">＋ 新しい受注</button></nav>
 </div>
 
 <div id="loading" class="hidden">読み込み中…</div>
@@ -491,7 +524,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-18i';
+  var SCREEN_VERSION = '2026-12-19a';
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
   var IN_GAS = !!(window.google && google.script && google.script.run);
@@ -1168,7 +1201,10 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   });
   var backTo = '#/list';
   function setNav(tab, back) {
-    Array.prototype.forEach.call(document.querySelectorAll('nav.tabbar button'), function (b) { b.classList.toggle('on', b.getAttribute('data-nav') === tab); });
+    var hh = location.hash || '#/list', pcOn = document.querySelector('nav.tabbar button.pconly[data-nav="' + hh + '"]'); // PC のメニュー（12/19a〜）：その画面のボタンがあれば、そちらを光らせる
+    Array.prototype.forEach.call(document.querySelectorAll('nav.tabbar button'), function (b) { b.classList.toggle('on', pcOn ? b === pcOn : b.getAttribute('data-nav') === tab); });
+    var boss = !!(me && (me.canStats || me.role === '店長' || me.role === '管理者'));
+    Array.prototype.forEach.call(document.querySelectorAll('nav.tabbar .pcboss'), function (b) { b.classList.toggle('hidden', !boss); });
     backTo = back || '';
     $('back').classList.toggle('hidden', !back);
   }
@@ -1206,6 +1242,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     var h = location.hash || '#/list';
     if (draftBootD && draftBootD.scr === '' && draftBootD.hash === h) { var dg = draftBootD; draftBootD = null; draftArm(dg); } // 入れかけの欄だけ戻す画面（12/07b〜）
     document.body.classList.toggle('wide', h.indexOf('#/cal') === 0);
+    pcLayout(h);
     var m = /^#\/order\/(.+)$/.exec(h);
     scanHandlers = {};
     if (m) { openOrder(decodeURIComponent(m[1])); return; }
@@ -1657,6 +1694,51 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     });
     chain.then(function () { obPfBusy = false; });
   }
+  // ---- PC の画面（12/19a〜）：マウスで使う広い画面のときだけ body に pc。受注を開くと左に一覧（split） ----
+  var PC_MQ = window.matchMedia ? window.matchMedia('(min-width: 1000px) and (hover: hover) and (pointer: fine)') : null;
+  function isPc() { return !!(PC_MQ && PC_MQ.matches) && !IN_GAS; }
+  function pcHdr() { var hd = document.querySelector('header.bar'); if (hd && hd.offsetHeight) document.documentElement.style.setProperty('--hdr', hd.offsetHeight + 'px'); }
+  function pcLayout(h) {
+    h = h || location.hash || '#/list';
+    var pc = isPc();
+    document.body.classList.toggle('pc', pc);
+    document.body.classList.toggle('pcw', pc && (h === '#/' || /^#\/(list|order\/|stats|profit|mgmt|inv|yahoo|rere|hidden|find|pace|wk|kt|etc|kg|cal)/.test(h)));
+    var split = pc && h.indexOf('#/order/') === 0;
+    document.body.classList.toggle('split', split);
+    if (split) renderSide(); else $('side').innerHTML = '';
+    pcHdr();
+  }
+  if (PC_MQ) { var pcMqOn = function () { pcLayout(); }; if (PC_MQ.addEventListener) PC_MQ.addEventListener('change', pcMqOn); else if (PC_MQ.addListener) PC_MQ.addListener(pcMqOn); }
+  window.addEventListener('resize', pcHdr);
+  /** PC の左の一覧（受注を開いているとき）。タブは修理の一覧と同じ */
+  function renderSide() {
+    var el = $('side'); if (!el) return;
+    if (!listCache) listCache = memGet('list');
+    if (!listCache) {
+      el.innerHTML = '<div class="meta" style="padding:8px">一覧を読み込み中…</div>';
+      if (!renderSide.busy) {
+        renderSide.busy = true;
+        call('list').then(function (d) { listCache = d; memPut('list', d); }).catch(function () { /* 一覧がなくても受注は見られる */ })
+          .then(function () { renderSide.busy = false; if (listCache && document.body.classList.contains('split')) renderSide(); });
+      }
+      return;
+    }
+    var d = listCache, mk = /^#\/order\/(.+)$/.exec(location.hash || ''), cur = mk ? decodeURIComponent(mk[1]) : '';
+    var list = d[listTab] || [];
+    var html = '<div class="sidetop"><a href="#/list">一覧を広く</a><a href="#/find">🔍 さがす</a><a href="#/new">＋ 新しい受注</a></div>' +
+      '<div class="tabs">' + TABS.map(function (t) {
+        return '<button class="tab' + (listTab === t[0] ? ' on' : '') + '" data-tab="' + t[0] + '">' + t[1] + '<span class="n">' + (d[t[0]] || []).length + '</span></button>';
+      }).join('') + '</div><div class="updated">' + esc(d.now) + ' 時点</div>' +
+      (list.length ? listCardsHtml(list, cur) : '<div class="empty">ありません</div>');
+    var st = el.scrollTop; el.innerHTML = html; el.scrollTop = st;
+  }
+  $('side').addEventListener('click', function (e) {
+    var tab = e.target.closest('[data-tab]');
+    if (tab) { listTab = tab.getAttribute('data-tab'); renderSide(); return; }
+    if (e.target.closest('a.tel')) return;
+    var card = e.target.closest('.card.tap[data-key]');
+    if (card) location.hash = '#/order/' + encodeURIComponent(card.getAttribute('data-key'));
+  });
   function renderList() {
     var d = listCache;
     if (!d) return;
@@ -1669,9 +1751,16 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     var list = d[listTab] || [];
     if (listTab === 'busbar') html += '<div class="note">まだ終わっていない修理で、チェックの「バスバー交換」が済んでいないもの（今日・これからが先。そのあとに日付が過ぎた進行中）。日付未定・保留は、日程が決まったらここに出ます</div>';
     if (!list.length) html += '<div class="empty">' + ({ today: '今日の修理はありません', upcoming: 'これからの修理はありません', open: '進行中の修理はありません', recent: '最近の完了はありません', hold: '日付が未定の修理はありません', busbar: 'バスバー交換がまだの修理はありません' })[listTab] + '</div>';
-    html += list.map(function (o) {
+    html += '<div class="listgrid">' + listCardsHtml(list, '') + '</div>';
+    html += '<div class="btns two" style="margin-top:18px">' + (me && (me.canStats || me.role === '店長' || me.role === '管理者') ? '<a href="#/stats" class="alt">売上・件数の集計</a><a href="#/profit" class="alt">粗利と品質</a>' : '') + '<a href="#/rere" class="alt">再修理の理由の集計</a><a href="#/hidden" class="alt">アプリに出していない受注</a></div>';
+    $('main').innerHTML = html;
+    var onTab = document.querySelector('#main .tabs .tab.on'); if (onTab && onTab.parentNode) onTab.parentNode.scrollLeft = onTab.offsetLeft - 16; // 選んだタブが見えるように
+  }
+  /** 修理の一覧のカード（12/19a：PC の左の一覧でも使う）。cur：今開いている受注 */
+  function listCardsHtml(list, cur) {
+    return list.map(function (o) {
       var full = o.pct >= 100;
-      return '<div class="card tap" data-key="' + esc(o.key) + '">' +
+      return '<div class="card tap' + (cur && o.key === cur ? ' cur' : '') + '" data-key="' + esc(o.key) + '">' +
         '<div class="row1"><span class="no">' + esc(o.no) + '</span><span class="date">' + esc(o.date) + '</span></div>' +
         '<div class="name">' + esc(o.name) + telLink(o.tel) + '</div>' +
         '<div class="meta">' + esc([o.model, o.grade, o.store].filter(Boolean).join('・')) + '</div>' +
@@ -1682,9 +1771,6 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
         '<div class="pbar' + (full ? ' full' : '') + '"><div style="width:' + Math.min(100, o.pct) + '%"></div></div>' +
         '<div class="pct">' + o.pct + '%</div></div>';
     }).join('');
-    html += '<div class="btns two" style="margin-top:18px">' + (me && (me.canStats || me.role === '店長' || me.role === '管理者') ? '<a href="#/stats" class="alt">売上・件数の集計</a><a href="#/profit" class="alt">粗利と品質</a>' : '') + '<a href="#/rere" class="alt">再修理の理由の集計</a><a href="#/hidden" class="alt">アプリに出していない受注</a></div>';
-    $('main').innerHTML = html;
-    var onTab = document.querySelector('.tabs .tab.on'); if (onTab && onTab.parentNode) onTab.parentNode.scrollLeft = onTab.offsetLeft - 16; // 選んだタブが見えるように
   }
 
   // ---- 休み（公休・有休・半休）：11/24c〜 勤怠の画面（#/kt「勤怠・休み」）にまとめた。ここは休みの部分の表示と操作 ----
