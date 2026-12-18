@@ -333,6 +333,7 @@
   .cal.big .dc { min-height: 104px; padding: 3px 2px 4px; border-radius: 6px; }
   .cal.small .dc { min-height: 66px; }
   .dc .dtop { display: flex; align-items: center; gap: 2px; }
+  .stag { display: inline-block; font-size: 11px; font-weight: 700; line-height: 16px; padding: 0 5px; margin-left: 6px; border: 1.5px solid; border-radius: 9px; background: #fff; vertical-align: 1px; } /* 修理担当（12/19h） */
   .dc .rc { display: block; font-size: 10px; line-height: 14px; padding: 0 2px 0 3px; border-left: 3px solid #8A8F96; background: #F2F4F7; border-radius: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; color: #1d2433; }
   .dc .rc.done { opacity: .45; }
   .dc .lvn { display: flex; flex-wrap: wrap; gap: 1px; max-width: 100%; }
@@ -530,7 +531,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-19f';
+  var SCREEN_VERSION = '2026-12-19h';
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
   var IN_GAS = !!(window.google && google.script && google.script.run);
@@ -1363,6 +1364,36 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     return tdList().filter(function (x) { return x.date === iso; });
   }
   var STORE_COLOR = { '苅田': '#1B2A3A', '行橋': '#1B2A3A', 'インター': '#2563A8', '大橋': '#2563A8', '出張': '#F28C28', '営業': '#2E7D4F' };
+  // 修理担当ごとの色（12/19h・桜井さん：因幡はネイビー・矢野はピンク。ほかの人は名前から決まった色）
+  var STAFF_COLOR = { '因幡': '#1F3A68', '矢野': '#E0559A', '山下': '#E0559A' };
+  var STAFF_PALETTE = ['#7B3FB5', '#0E9AA7', '#8B5A2B', '#C99700', '#6BA539', '#5B6B8C', '#D9480F', '#9C36B5'];
+  function staffColor(name) {
+    name = String(name || '').trim();
+    if (!name) return '';
+    for (var k in STAFF_COLOR) if (name.indexOf(k) >= 0) return STAFF_COLOR[k];
+    var h = 0; for (var i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+    return STAFF_PALETTE[h % STAFF_PALETTE.length];
+  }
+  function staffNames(str) { return String(str || '').split(/[・,、\s]+/).map(function (x) { return x.trim(); }).filter(Boolean); }
+  /** カードの枠（担当が2人なら上と左を1人目・下と右を2人目） */
+  function staffFrame(str) {
+    var n = staffNames(str);
+    if (!n.length) return '';
+    var a = staffColor(n[0]), b = n[1] ? staffColor(n[1]) : a;
+    return 'border:3px solid ' + a + ';border-bottom-color:' + b + ';border-right-color:' + b + ';';
+  }
+  /** 担当の名前（色つき） */
+  function staffTags(str) {
+    return staffNames(str).map(function (nm) { var c = staffColor(nm); return '<span class="stag" style="color:' + c + ';border-color:' + c + '">' + esc(nm) + '</span>'; }).join('');
+  }
+  /** その月に出てくる修理担当の色の見本 */
+  function staffLegend(d) {
+    var seen = {};
+    Object.keys(d.days || {}).forEach(function (k) { (d.days[k] || []).forEach(function (o) { staffNames(o.staff).forEach(function (n) { seen[n] = 1; }); }); });
+    Object.keys(d.events || {}).forEach(function (k) { (d.events[k] || []).forEach(function (ev) { staffNames(ev.who).forEach(function (n) { seen[n] = 1; }); }); });
+    var ns = Object.keys(seen);
+    return ns.length ? '<div class="legend">修理担当の枠：' + ns.map(function (n) { return staffTags(n); }).join('') + '</div>' : '';
+  }
   function calColor(o) { return o.kind === '再修理' ? '#B42318' : (STORE_COLOR[o.store] || '#8A8F96'); }
   function openCal(ym) {
     setNav('#/cal', '');
@@ -1413,9 +1444,9 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
         '<span class="dtop"><span class="dn">' + day + '</span>' + (opt.mark ? opt.mark(day) : '') + (list.length ? '<span class="cnt">' + list.length + '件</span>' : '') + '</span>' +
         (lvs.length || (d.noOt || {})[day] ? '<span class="lvn">' + lvs.map(function (x) { return lvChip(x, false); }).join('') + ((d.noOt || {})[day] || []).map(function (x) { return '<span class="lvc noot">🚫' + esc(calShort(x.name)) + '</span>'; }).join('') + '</span>' : '') +
         (function () { var td = d.todos ? tdOfDay(d, day).filter(function (x) { return !x.done; }) : []; return td.length ? '<span class="tdb' + (td.some(function (x) { return x.late; }) ? ' late' : '') + '">✅' + (td.length > 1 ? td.length + ' ' : '') + esc(td.length === 1 ? td[0].title : 'やること') + '</span>' : ''; })() +
-        evs.slice(0, evs.length > 3 ? 2 : 3).map(function (ev) { return '<span class="evb' + (ev.private ? ' pv' : '') + '">' + (ev.private ? '👤' : '') + (ev.fixed ? '🔒' : '') + (ev.notify ? '🔔' : '') + esc((ev.time ? ev.time + ' ' : '') + ev.title) + '</span>'; }).join('') +
+        evs.slice(0, evs.length > 3 ? 2 : 3).map(function (ev) { var ec = staffColor(staffNames(ev.who)[0]); return '<span class="evb' + (ev.private ? ' pv' : '') + '"' + (ec ? ' style="box-shadow:inset 0 0 0 2px ' + ec + '"' : '') + '>' + (ev.private ? '👤' : '') + (ev.fixed ? '🔒' : '') + (ev.notify ? '🔔' : '') + esc((ev.time ? ev.time + ' ' : '') + ev.title) + '</span>'; }).join('') +
         (evs.length > 3 ? '<span class="evb more">＋' + (evs.length - 2) + '件の予定</span>' : '') + // 12/03b：3つ目からの予定が出ていなかった（押すと下に全部出る）
-        list.slice(0, Math.max(room, 1)).map(function (o) { return '<span class="rc' + (o.pct >= 100 ? ' done' : '') + '" style="border-left-color:' + calColor(o) + '">' + esc((o.time ? o.time + ' ' : '') + calShort(o.name)) + '</span>'; }).join('') +
+        list.slice(0, Math.max(room, 1)).map(function (o) { var sc = staffColor(staffNames(o.staff)[0]); return '<span class="rc' + (o.pct >= 100 ? ' done' : '') + '" style="border-left-color:' + calColor(o) + (sc ? ';box-shadow:inset 0 0 0 2px ' + sc : '') + '">' + esc((o.time ? o.time + ' ' : '') + calShort(o.name)) + '</span>'; }).join('') +
         (list.length > Math.max(room, 1) ? '<span class="more">＋' + (list.length - Math.max(room, 1)) + '件</span>' : '') + '</button>';
     }
     return html + '</div>';
@@ -1427,9 +1458,9 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     if (lvs.length) h += '<div class="meta" style="display:flex;flex-wrap:wrap;gap:4px;align-items:center">休み：' + lvs.map(function (x) { return lvChip(x, true); }).join('') + '</div>';
     if ((d.noOt || {})[day]) h += '<div class="meta">🚫 残業できない：' + d.noOt[day].map(function (x) { return esc(x.name); }).join('・') + '</div>';
     if (d.todos) h += tdOfDay(d, day).map(function (x) { return '<div class="clrow" style="cursor:default"><span class="t">' + esc(x.time || '') + '</span><span class="sb" style="background:' + (x.late ? '#B42318' : '#E08A00') + (x.done ? ';opacity:.4' : '') + '"></span><span' + (x.done ? ' style="text-decoration:line-through;color:#98A2B3"' : '') + '>✅ ' + esc(x.title) + '<small class="meta">　担当：' + esc(x.whoNames) + '</small></span></div>'; }).join('');
-    h += evs.map(function (ev) { return '<div class="clrow" style="cursor:default"><span class="t">' + esc(ev.time || '') + '</span><span class="sb" style="background:' + (ev.private ? '#667085' : '#6B4FA0') + '"></span><span>' + (ev.private ? '👤 ' : '') + (ev.fixed ? '🔒 ' : '') + esc(ev.title) + (ev.end ? '<small class="meta">〜' + esc(ev.end) + '</small>' : '') + (ev.who ? '<small class="meta">　' + esc(ev.who) + '</small>' : '') + (ev.store ? '<small class="meta">　' + esc(ev.store) + '</small>' : '') + (ev.area ? '<small class="meta">　' + esc(ev.area) + '方面</small>' : '') + '</span></div>'; }).join('');
+    h += evs.map(function (ev) { return '<div class="clrow" style="cursor:default"><span class="t">' + esc(ev.time || '') + '</span><span class="sb" style="background:' + (ev.private ? '#667085' : '#6B4FA0') + '"></span><span>' + (ev.private ? '👤 ' : '') + (ev.fixed ? '🔒 ' : '') + esc(ev.title) + (ev.end ? '<small class="meta">〜' + esc(ev.end) + '</small>' : '') + staffTags(ev.who) + (ev.store ? '<small class="meta">　' + esc(ev.store) + '</small>' : '') + (ev.area ? '<small class="meta">　' + esc(ev.area) + '方面</small>' : '') + '</span></div>'; }).join('');
     h += list.map(function (o) {
-      return '<div class="clrow" data-key="' + esc(o.key) + '"><span class="t">' + esc(o.time || '―') + '</span><span class="sb" style="background:' + calColor(o) + (o.pct >= 100 ? ';opacity:.4' : '') + '"></span><span><b>' + esc(o.no) + '</b> ' + esc(o.name) + '<small class="meta">　' + esc([o.model, o.store, o.kubun].filter(Boolean).join('・')) + (o.pct >= 100 ? '・完了' : '') + '</small></span></div>';
+      return '<div class="clrow" data-key="' + esc(o.key) + '"><span class="t">' + esc(o.time || '―') + '</span><span class="sb" style="background:' + calColor(o) + (o.pct >= 100 ? ';opacity:.4' : '') + '"></span><span><b>' + esc(o.no) + '</b>' + staffTags(o.staff) + ' ' + esc(o.name) + '<small class="meta">　' + esc([o.model, o.store, o.kubun].filter(Boolean).join('・')) + (o.pct >= 100 ? '・完了' : '') + '</small></span></div>';
     }).join('');
     return h;
   }
@@ -1461,12 +1492,12 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
           '<button type="button" class="mini" data-cald="' + dd + '" style="margin-left:auto">この日を開く</button></h4>' + (calDayRows(d, dd) || '<div class="meta">予定はありません</div>') + '</div>';
       }
       if (!any) html += '<div class="empty">この月の予定はありません</div>';
-      html += LV_LEGEND;
+      html += LV_LEGEND + staffLegend(d);
       html += '<div class="legend"><span><i style="background:#1B2A3A"></i>苅田</span><span><i style="background:#2563A8"></i>インター</span><span><i style="background:#F28C28"></i>出張</span><span><i style="background:#2E7D4F"></i>営業</span><span><i style="background:#B42318"></i>再修理</span><span><i style="background:#6B4FA0"></i>修理以外の予定</span><span>👤 自分だけの予定</span><span>🔒 ずらせない用事</span></div>';
       $('main').innerHTML = html;
       return;
     }
-    html += calGridHtml(d, { sel: calSel }) + LV_LEGEND;
+    html += calGridHtml(d, { sel: calSel }) + LV_LEGEND + staffLegend(d);
     html += '<div class="legend"><span><i style="background:#1B2A3A"></i>苅田</span><span><i style="background:#2563A8"></i>インター</span><span><i style="background:#F28C28"></i>出張</span><span><i style="background:#2E7D4F"></i>営業</span><span><i style="background:#B42318"></i>再修理</span><span><i style="background:#EDE7F6;border:1px solid #6B4FA0"></i>修理以外の予定</span><span>👤＝自分だけの予定　🔒＝ずらせない用事　薄い色＝完了</span></div>';
     html += '<div class="note">この月 ' + d.count + ' 件</div>';
     if (calSel) {
@@ -1539,8 +1570,8 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       } else html += '<button class="btn sub" data-evopen="1">＋ 修理以外の予定を入れる</button>';
       html += sel.length ? sel.map(function (o) {
         var full = o.pct >= 100;
-        return '<div class="card tap" data-key="' + esc(o.key) + '">' +
-          '<div class="row1"><span class="no"><span class="sbar" style="background:' + calColor(o) + '"></span>' + esc(o.no) + '</span><span class="date">' + esc(o.time) + '</span></div>' +
+        return '<div class="card tap" data-key="' + esc(o.key) + '" style="' + staffFrame(o.staff) + '">' +
+          '<div class="row1"><span class="no"><span class="sbar" style="background:' + calColor(o) + '"></span>' + esc(o.no) + staffTags(o.staff) + '</span><span class="date">' + esc(o.time) + '</span></div>' +
           '<div class="name">' + esc(o.name) + telLink(o.tel) + '</div>' +
           '<div class="meta">' + esc([o.model, o.grade, o.store, o.kubun].filter(Boolean).join('・')) + '</div>' +
           '<div class="chips"><span class="chip kind">' + esc(o.kind) + '</span>' + (o.state ? '<span class="chip ' + (full ? 'done' : 'state') + '">' + esc(o.state) + '</span>' : '') + '</div>' +
@@ -2012,8 +2043,8 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   function listCardsHtml(list, cur) {
     return list.map(function (o) {
       var full = o.pct >= 100;
-      return '<div class="card tap' + (cur && o.key === cur ? ' cur' : '') + '" data-key="' + esc(o.key) + '">' +
-        '<div class="row1"><span class="no">' + esc(o.no) + '</span><span class="date">' + esc(o.date) + '</span></div>' +
+      return '<div class="card tap' + (cur && o.key === cur ? ' cur' : '') + '" data-key="' + esc(o.key) + '" style="' + staffFrame(o.staff) + '">' +
+        '<div class="row1"><span class="no">' + esc(o.no) + staffTags(o.staff) + '</span><span class="date">' + esc(o.date) + '</span></div>' +
         '<div class="name">' + esc(o.name) + telLink(o.tel) + '</div>' +
         '<div class="meta">' + esc([o.model, o.grade, o.store].filter(Boolean).join('・')) + '</div>' +
         '<div class="chips"><span class="chip kind">' + esc(o.kind) + '</span>' +
