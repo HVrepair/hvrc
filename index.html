@@ -530,7 +530,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-19d';
+  var SCREEN_VERSION = '2026-12-19e';
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
   var IN_GAS = !!(window.google && google.script && google.script.run);
@@ -1291,6 +1291,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     else if (h === '#/kg') openKg();
     else if (h === '#/etc') openEtc();
     else if (h === '#/find') openFind();
+    else if (h === '#/obd') openObd(); // 診断（OBD2・探索モード。12/19e〜）
     else if (h === '#/cal' || h.indexOf('#/cal/') === 0) openCal(h.slice(6));
     else loadList(false);
   }
@@ -1700,6 +1701,209 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     });
     chain.then(function () { obPfBusy = false; });
   }
+
+  // ============================================================
+  // 診断（OBD2）① 探索モード（12/19e〜・窓口への依頼_OBD診断機）
+  //   Veepeak OBDCheck BLE（ELM327 互換・Bluetooth LE）に Web Bluetooth でつなぎ、送った命令と車の返事をそのまま記録する。
+  //   読むだけ：送れる命令は AT・01・03・07・09（VIN の 0902 はのぞく）・0A・21・22 だけ（この画面には自由に打つ欄はない）
+  //   iPhone の Safari は Web Bluetooth がないので、Bluefy で開く
+  // ============================================================
+  var OBD = { dev: null, wr: null, nt: null, svc: '', buf: '', wait: null, busy: false, stop: false, log: [], car: '30プリウス', km: '', when: 'READYにした直後', memo: '', prog: '', t0: 0, saved: null, list: null, skip: true, msg: '' };
+  var OBD_SVCS = [ // ELM327 互換でよくある組み合わせ（サービス・書く・通知）
+    { s: 0xfff0, w: 0xfff2, n: 0xfff1 }, { s: 0xffe0, w: 0xffe1, n: 0xffe1 }, { s: 0x18f0, w: 0x2af1, n: 0x2af0 },
+    { s: 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', w: 'bef8d6c9-9c21-4c9e-b632-bd58c1009f9f', n: 'bef8d6c9-9c21-4c9e-b632-bd58c1009f9f' }];
+  var OBD_CARS = { '30プリウス': ['7E2', '7E3', '7E0', '7E1'], 'アクア': ['7E2', '7E3', '7E0', '7E1'], '210クラウン': ['7E0', '7E1', '7E2', '7E3', '7E4', '7E5', '7E6', '7E7', '7D0', '7D1', '7D2', '7D3', '7D4', '7D5', '7D6', '7D7'], 'そのほか': ['7E0', '7E1', '7E2', '7E3'] };
+  var OBD_WHEN = ['READYにした直後', 'アイドリング5分', 'アイドリング10分', '走ったあと', 'そのほか'];
+  /** 送ってよい命令か（読むだけ）。AT はアダプタの設定 */
+  function obdAllowed(cmd) {
+    var c = String(cmd).replace(/\s+/g, '').toUpperCase();
+    if (/^AT[A-Z0-9]*$/.test(c)) return true;
+    if (!/^[0-9A-F]+$/.test(c) || c.length < 2 || c.length % 2) return false;
+    if (c.indexOf('0902') === 0) return false; // 車台番号（VIN）は読まない
+    return ['01', '03', '07', '09', '0A', '21', '22'].indexOf(c.slice(0, 2)) >= 0;
+  }
+  function obdLog(cmd, res, ms, note) { OBD.log.push({ t: Date.now() - OBD.t0, cmd: cmd, res: res, ms: ms, note: note || '' }); }
+  function obdSend(cmd, ms) {
+    if (!obdAllowed(cmd)) return Promise.reject(new Error('送れない命令です：' + cmd));
+    if (!OBD.wr) return Promise.reject(new Error('つながっていません'));
+    return new Promise(function (resolve) {
+      var t = Date.now();
+      OBD.buf = '';
+      var done = function (res, note) { clearTimeout(OBD.wait && OBD.wait.tm); OBD.wait = null; obdLog(cmd, res, Date.now() - t, note); resolve(res); };
+      OBD.wait = { done: done, tm: setTimeout(function () { done(OBD.buf.trim(), '5秒で返事なし'); }, ms || 5000) };
+      var data = new TextEncoder().encode(cmd + '\r');
+      var pr = OBD.wr.properties || {};
+      var p = pr.write && OBD.wr.writeValueWithResponse ? OBD.wr.writeValueWithResponse(data) : pr.writeWithoutResponse && OBD.wr.writeValueWithoutResponse ? OBD.wr.writeValueWithoutResponse(data) : OBD.wr.writeValue(data);
+      p.catch(function (e) { if (OBD.wait) OBD.wait.done('', '送れない：' + e.message); });
+    });
+  }
+  function obdOnData(e) {
+    var v = e.target.value, s = '';
+    for (var i = 0; i < v.byteLength; i++) s += String.fromCharCode(v.getUint8(i));
+    OBD.buf += s;
+    if (OBD.buf.indexOf('>') >= 0 && OBD.wait) OBD.wait.done(OBD.buf.replace(/>/g, '').replace(/\r+/g, '\n').trim());
+  }
+  function obdConnect() {
+    if (!navigator.bluetooth) { toast('この画面は Bluefy で開いてください'); return; }
+    OBD.msg = 'つないでいます…'; renderObd();
+    navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: OBD_SVCS.map(function (x) { return x.s; }) })
+      .then(function (dev) {
+        OBD.dev = dev;
+        dev.addEventListener('gattserverdisconnected', function () { OBD.wr = null; OBD.nt = null; OBD.msg = '切れました（アダプタの電源・距離を確かめて、もう一度つなぐ）'; renderObd(); });
+        return dev.gatt.connect();
+      })
+      .then(function (srv) {
+        var i = 0;
+        var next = function () {
+          if (i >= OBD_SVCS.length) throw new Error('アダプタの通信の入口が見つかりません（FFF0・FFE0・18F0 などを試した）');
+          var c = OBD_SVCS[i++];
+          return srv.getPrimaryService(c.s).then(function (sv) {
+            return Promise.all([sv.getCharacteristic(c.w), sv.getCharacteristic(c.n)]).then(function (ch) {
+              OBD.wr = ch[0]; OBD.nt = ch[1]; OBD.svc = (typeof c.s === 'number' ? c.s.toString(16) : c.s) + '（書く ' + (typeof c.w === 'number' ? c.w.toString(16) : c.w) + '・通知 ' + (typeof c.n === 'number' ? c.n.toString(16) : c.n) + '）';
+            });
+          }).catch(function () { return next(); });
+        };
+        return next();
+      })
+      .then(function () { OBD.nt.addEventListener('characteristicvaluechanged', obdOnData); return OBD.nt.startNotifications(); })
+      .then(function () { OBD.t0 = Date.now(); OBD.log = []; obdLog('（つないだ）', (OBD.dev && OBD.dev.name || '') + ' ' + OBD.svc, 0); return obdInit(); })
+      .then(function () { OBD.msg = ''; renderObd(); okToast('つながりました'); })
+      .catch(function (e) { OBD.msg = ''; renderObd(); if (!/cancel/i.test(e && e.message || '')) toast('つなげませんでした：' + (e && e.message || e)); });
+  }
+  /** はじめの設定：ATZ → ATE0 → ATL0 → ATH1 → ATSP6（だめなら ATSP0） */
+  function obdInit() {
+    return obdSend('ATZ', 5000).then(function () { return obdSend('ATE0'); }).then(function () { return obdSend('ATL0'); })
+      .then(function () { return obdSend('ATH1'); }).then(function () { return obdSend('ATSP6'); })
+      .then(function () { return obdSend('0100'); })
+      .then(function (r) { if (/UNABLE|NO DATA|ERROR|\?/.test(r)) return obdSend('ATSP0').then(function () { return obdSend('0100', 8000); }); return r; });
+  }
+  function obdDisconnect() { try { if (OBD.dev && OBD.dev.gatt.connected) OBD.dev.gatt.disconnect(); } catch (e) { /* もう切れている */ } OBD.wr = null; OBD.nt = null; renderObd(); }
+  /** ぜんぶ記録する：決まった問い合わせ → 公開の情報 → ECU ごとに 21 01〜21 FF（反応のない ECU はとばす）→ メーター */
+  function obdRunAll() {
+    if (OBD.busy) return;
+    obdReadForm();
+    OBD.busy = true; OBD.stop = false; OBD.saved = null;
+    obdLog('（記録のはじめ）', '車種 ' + OBD.car + '・メーター ' + OBD.km + ' km・' + OBD.when + (OBD.memo ? '・' + OBD.memo : ''), 0);
+    var plan = [['ATSH7DF'], ['0101'], ['03'], ['07'], ['0A'], ['01A6']];
+    if (OBD.car === '30プリウス' || OBD.car === 'アクア') plan.push(['ATSH7E2'], ['2181']);
+    plan.push(['ATSH7E3'], ['21CE'], ['21CF'], ['21D0']);
+    var ecus = (OBD_CARS[OBD.car] || OBD_CARS['そのほか']).concat(['7C0']);
+    var hex = function (n) { return ('0' + n.toString(16).toUpperCase()).slice(-2); };
+    var total = plan.length + ecus.length * 256, n = 0;
+    var tick = function () { n++; OBD.prog = n + '／' + total; var el = $('obdProg'); if (el) el.textContent = OBD.prog; };
+    var chain = Promise.resolve();
+    plan.forEach(function (c) { chain = chain.then(function () { if (OBD.stop) return; return obdSend(c[0]).then(tick); }); });
+    ecus.forEach(function (ecu) {
+      chain = chain.then(function () {
+        if (OBD.stop) return;
+        return obdSend('ATSH' + ecu).then(function () {
+          if (!OBD.skip || ecu === '7C0') return true; // メーターはいつも総当たり（走行距離をさがすため）
+          // 反応を見る：2101・2181・21C0 のどれにも返事がなければ、この ECU はとばす
+          return obdSend('2101').then(function (a) { return obdSend('2181').then(function (b) { return obdSend('21C0').then(function (c) { return [a, b, c]; }); }); })
+            .then(function (rs) { var hit = rs.some(function (r) { return /[0-9A-F]{2}\s?[0-9A-F]{2}/.test(r) && !/NO DATA|ERROR|STOPPED/.test(r); }); if (!hit) obdLog('（とばした）', ecu + '：2101・2181・21C0 に返事なし', 0); return hit; });
+        }).then(function (go) {
+          var k = 1;
+          var step = function () {
+            if (OBD.stop || !go || k > 255) { n += go ? 0 : 255; tick(); return; }
+            var c = '21' + hex(k++);
+            return obdSend(c).then(function () { tick(); return step(); });
+          };
+          return step();
+        });
+      });
+    });
+    chain.then(function () { obdLog('（記録のおわり）', OBD.stop ? '止めた' : 'おわり', 0); })
+      .catch(function (e) { obdLog('（エラー）', e.message, 0); toast(e.message); })
+      .then(function () { OBD.busy = false; try { localStorage.setItem('hv_obd_last', obdText()); } catch (e) { /* 入らなくても動く */ } renderObd(); });
+    renderObd();
+  }
+  function obdReadForm() {
+    ['car', 'km', 'when', 'memo'].forEach(function (k) { var el = $('obd_' + k); if (el) OBD[k] = el.value; });
+    var sk = $('obd_skip'); if (sk) OBD.skip = sk.checked;
+  }
+  /** 全文（Claude に貼る形） */
+  function obdText() {
+    var h = '# HVRC 診断の記録（探索モード）\n車種：' + OBD.car + '／メーター：' + (OBD.km || '?') + ' km／いつ：' + OBD.when + (OBD.memo ? '／メモ：' + OBD.memo : '') +
+      '\nアダプタ：' + ((OBD.dev && OBD.dev.name) || '') + '／入口：' + OBD.svc + '\n記録した日時：' + new Date(OBD.t0 || Date.now()).toLocaleString('ja-JP') + '\n画面：' + SCREEN_VERSION + '\n---\n経過ms\t送った\t返事\t待ったms\tメモ\n';
+    return h + OBD.log.map(function (x) { return [x.t, x.cmd, String(x.res).replace(/\n/g, ' | '), x.ms, x.note].join('\t'); }).join('\n') + '\n';
+  }
+  function obdCopy(text) {
+    var ok = function () { okToast('コピーしました（Claude に貼れます）'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok, function () { obdCopyOld(text); ok(); });
+    else { obdCopyOld(text); ok(); }
+  }
+  function obdCopyOld(text) { var t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); } catch (e) { /* コピーできない端末 */ } t.remove(); }
+  function obdSave() {
+    if (!OBD.log.length) { toast('記録がありません'); return; }
+    obdReadForm();
+    loading(true);
+    call('obdSave', { car: OBD.car, km: OBD.km, when: OBD.when, memo: OBD.memo, adapter: ((OBD.dev && OBD.dev.name) || '') + ' ' + OBD.svc, n: OBD.log.length,
+      hit: OBD.log.filter(function (x) { return /^2[12]/.test(x.cmd) && /[0-9A-F]{2}\s?[0-9A-F]{2}/.test(x.res) && !/NO DATA|7F/.test(x.res); }).length, text: obdText() })
+      .then(function (r) { OBD.saved = r; OBD.list = null; okToast('保存しました（' + r.id + '）'); renderObd(); })
+      .catch(function (e) { toast(e.message + '（記録はこの端末に残っています。電波のある所でもう一度「保存」）'); })
+      .then(function () { loading(false); });
+  }
+  function openObd() {
+    setNav('#/me', '#/me');
+    $('title').textContent = '診断（OBD2）';
+    renderObd();
+    if (!OBD.list) call('obdList').then(function (d) { OBD.list = d.list || []; if (location.hash === '#/obd') renderObd(); }).catch(function () { OBD.list = []; });
+  }
+  function renderObd() {
+    if (location.hash !== '#/obd') return;
+    var html = '';
+    if (!navigator.bluetooth) {
+      html += '<div class="warnbox">この画面は <b>Bluefy</b>（App Store の無料のブラウザ）で開いてください。iPhone の Safari では診断機につなげません。<div class="meta" style="margin-top:6px">Bluefy で下のアドレスを開くと、ログインし直しになります（いつものログインIDとパスワード）。ほかの画面は今までどおり Safari・ホーム画面のアイコンで。</div></div>' +
+        '<div class="card"><div class="meta">この画面のアドレス</div><div style="word-break:break-all;font-size:13px;margin:6px 0">' + esc(location.href) + '</div><button class="btn" data-obdurl="1">アドレスをコピー</button></div>';
+    } else {
+      var con = !!OBD.wr;
+      html += '<div class="card"><div class="row1"><span class="no">1. 診断機につなぐ</span><span class="date">' + (con ? '🟢 つながっている' : '⚪ まだ') + '</span></div>' +
+        (con ? '<div class="meta">' + esc((OBD.dev && OBD.dev.name) || '') + '・' + esc(OBD.svc) + '</div><button class="btn sub" data-obddis="1">切る</button>'
+          : '<div class="meta">車の OBD の差し込み口に Veepeak を差して、車を READY（エンジンがかかった状態）にしてから押します。一覧から「OBDCheck」「Veepeak」などを選びます。</div><button class="btn" data-obdcon="1">つなぐ</button>') +
+        (OBD.msg ? '<div class="meta" style="margin-top:6px">' + esc(OBD.msg) + '</div>' : '') + '</div>';
+      html += '<div class="card"><div class="row1"><span class="no">2. 車のこと</span></div>' +
+        '<div class="lbl2">車種</div><select class="f" id="obd_car">' + Object.keys(OBD_CARS).map(function (k) { return '<option' + (OBD.car === k ? ' selected' : '') + '>' + esc(k) + '</option>'; }).join('') + '</select>' +
+        '<div class="lbl2">メーターの走行距離（km）</div><input class="f" id="obd_km" inputmode="numeric" value="' + esc(OBD.km) + '" placeholder="例 123456（答え合わせに使います）">' +
+        '<div class="lbl2">いつ取ったか</div><select class="f" id="obd_when">' + OBD_WHEN.map(function (k) { return '<option' + (OBD.when === k ? ' selected' : '') + '>' + esc(k) + '</option>'; }).join('') + '</select>' +
+        '<div class="lbl2">車の状態のメモ</div><input class="f" id="obd_memo" value="' + esc(OBD.memo) + '" placeholder="例 ハイブリッド警告灯あり・修理前">' +
+        '<label class="meta" style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" id="obd_skip" style="width:22px;height:22px"' + (OBD.skip ? ' checked' : '') + '> 返事のない ECU はとばす（速い）</label></div>';
+      html += '<div class="card"><div class="row1"><span class="no">3. 記録する</span><span class="date" id="obdProg">' + esc(OBD.prog) + '</span></div>' +
+        '<div class="meta">エラーコード・決まった問い合わせ・トヨタ独自の問い合わせ（21 01〜21 FF を ECU ごと）・メーターを順に読んで、送ったものと返事をそのまま残します。読むだけで、エラーを消すなどの命令は送りません。数分〜十数分かかります。</div>' +
+        (OBD.busy ? '<button class="btn sub" data-obdstop="1" style="color:#B42318">止める</button>' : '<button class="btn"' + (con ? '' : ' disabled') + ' data-obdrun="1">ぜんぶ記録する</button>') + '</div>';
+      if (OBD.log.length && !OBD.busy) {
+        html += '<div class="card"><div class="row1"><span class="no">4. 残す</span><span class="date">' + OBD.log.length + '行</span></div>' +
+          '<button class="btn" data-obdsave="1">保存する</button><button class="btn sub" data-obdcopy="1">全文をコピー（Claude に貼る）</button>' +
+          (OBD.saved ? '<div class="meta">保存しました：' + esc(OBD.saved.id) + '</div>' : '') +
+          '<div class="meta" style="margin-top:8px;max-height:220px;overflow:auto;font-family:monospace;font-size:11px;white-space:pre-wrap;background:#F7F8F6;padding:6px;border-radius:8px">' +
+          esc(OBD.log.slice(-40).map(function (x) { return x.cmd + ' → ' + String(x.res).replace(/\n/g, ' | '); }).join('\n')) + '</div></div>';
+      }
+      html += '<div class="advice mid">使い終わったら、診断機を車から抜いてください（ハイブリッド車では自動で眠らず、補機バッテリーが減ります）。</div>';
+    }
+    // 保存した記録
+    var L = OBD.list;
+    html += '<div class="h2">保存した記録</div>' + (!L ? '<div class="meta">読み込み中…</div>' : !L.length ? '<div class="empty">まだありません</div>' :
+      L.map(function (x) {
+        return '<div class="card"><div class="row1"><span class="no">' + esc(x.car) + '・' + esc(x.km ? x.km + ' km' : '') + '</span><span class="date">' + esc(x.at) + '</span></div>' +
+          '<div class="meta">' + esc(x.when) + (x.memo ? '・' + esc(x.memo) : '') + '・' + esc(x.who) + '・' + x.n + '行（21・22 の返事 ' + x.hit + '）</div>' +
+          '<button type="button" class="mini" data-obdget="' + esc(x.id) + '">全文をコピー</button></div>';
+      }).join(''));
+    $('main').innerHTML = html;
+  }
+  document.addEventListener('click', function (e) {
+    if (location.hash !== '#/obd') return;
+    var t = e.target;
+    if (t.closest('[data-obdurl]')) { obdCopy(location.href); return; }
+    if (t.closest('[data-obdcon]')) { obdReadForm(); obdConnect(); return; }
+    if (t.closest('[data-obddis]')) { obdDisconnect(); return; }
+    if (t.closest('[data-obdrun]')) { obdRunAll(); return; }
+    if (t.closest('[data-obdstop]')) { OBD.stop = true; toast('止めています（今の1つが終わったら止まります）'); return; }
+    if (t.closest('[data-obdsave]')) { obdSave(); return; }
+    if (t.closest('[data-obdcopy]')) { obdCopy(obdText()); return; }
+    var g = t.closest('[data-obdget]');
+    if (g) { loading(true); call('obdGet', { id: g.getAttribute('data-obdget') }).then(function (d) { obdCopy(d.text); }).catch(function (er) { toast(er.message); }).then(function () { loading(false); }); }
+  });
+  document.addEventListener('change', function (e) { if (location.hash === '#/obd' && e.target.id && e.target.id.indexOf('obd_') === 0) obdReadForm(); });
+
   // ---- PC の画面（12/19a〜）：マウスで使う広い画面のときだけ body に pc。受注を開くと左に一覧（split） ----
   var PC_MQ = window.matchMedia ? window.matchMedia('(min-width: 1000px) and (hover: hover) and (pointer: fine)') : null;
   function isPc() { return !!(PC_MQ && PC_MQ.matches) && !IN_GAS; }
@@ -5744,6 +5948,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     if (d.koguchi) html += '<a class="card tap" href="#/kg" style="display:block;text-decoration:none;color:inherit"><div class="row1"><span class="no">小口現金</span><span class="date">入れる・見る ›</span></div><div class="meta">修理以外の出金（ガソリン代・文具など）・入金を入れる</div></a>';
     var boss = d.role === '店長' || d.role === '管理者';
     if (boss) html += '<a class="card tap" href="#/tags" style="display:block;text-decoration:none;color:inherit"><div class="row1"><span class="no">🏷 スタッフのタグ（修理・製造・営業）・自宅の住所</span><span class="date">変える ›</span></div><div class="meta">受けられるかの判定・修理担当・検査・営業の予定の担当に使います（店長・管理者だけ）</div></a>';
+    html += '<a class="card tap" href="#/obd" style="display:block;text-decoration:none;color:inherit"><div class="row1"><span class="no">🩺 診断（OBD2・記録をとる）</span><span class="date">開く ›</span></div><div class="meta">お客様の車のエラーコード・ブロック電圧などを、診断機（Veepeak）で読んで記録します。iPhone は Bluefy で開きます</div></a>';
     html += '<a class="card tap" href="#/mgmt" style="display:block;text-decoration:none;color:inherit"><div class="row1"><span class="no">📊 経営の試算</span><span class="date">見る ›</span></div><div class="meta">限界利益率・採用可能ライン・ラインナップを外したら・値上げしたら・毎月の所感（スタッフ全員）</div></a>';
     if (boss) html += '<div class="btns two"><a href="#/stats">売上・件数の集計</a><a href="#/profit">粗利と品質</a><a href="#/kt" class="alt">みんなの勤怠・休み</a></div>';
     else if (d.canStats) html += '<div class="btns two"><a href="#/stats">売上・件数の集計</a><a href="#/profit">粗利と品質</a></div>';
