@@ -491,7 +491,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-18d';
+  var SCREEN_VERSION = '2026-12-18e';
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
   var IN_GAS = !!(window.google && google.script && google.script.run);
@@ -3970,7 +3970,10 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
         return (!full && c4 && c4.visible !== false && !c4.result ? '<span class="chip bus">未充電</span>' : '') +
           (!full && d.dateIso && c7 && c7.visible !== false && !c7.result ? '<span class="chip bus">バスバー未交換</span>' : '');
       })() +
-      (d.payment ? '<span class="chip">' + esc(d.payment) + '</span>' : '') + '</div>' +
+      (function () { // 12/18e〜：支払方法を押して変えられる
+        var c33 = (d.items || []).filter(function (it) { return it.id === 'C33'; })[0], pv = c33 && c33.result === '済' && c33.value ? c33.value : d.payment;
+        return '<button class="chip" data-payedit="1" style="border:1px dashed #98A2B3;cursor:pointer">' + (pv ? '💳 ' + esc(pv) : '💳 支払方法を入れる') + ' ✎</button>';
+      })() + '</div>' +
       '<div class="pbar' + (full ? ' full' : '') + '"><div style="width:' + d.pct + '%"></div></div><div class="pct">' + d.pct + '%</div>' +
       '<div class="flag"><span>紹介割あり</span><button class="switch' + (d.flags.referral ? ' on' : '') + '" data-flag="referral" aria-label="紹介割あり"></button></div></div>' +
       '<div class="note" style="margin:-4px 0 8px">左の□を押したまま上下になぞると、まとめてチェックできます</div>' + reHtml() + rePrevHtml() + traceHtml() + orderPfHtml(d);
@@ -4434,6 +4437,20 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   document.addEventListener('click', function (e) {
     if (!current || location.hash.indexOf('#/order/') !== 0) return;
     var t;
+    if ((t = e.target.closest('[data-payedit]'))) { // 支払方法を変える（12/18e〜）
+      if (netBad()) { toast('電波がないので、支払方法は電波が戻ってから変えてください'); return; }
+      var pk = current.key, c33 = (current.items || []).filter(function (it) { return it.id === 'C33'; })[0];
+      var paid = !!(c33 && c33.result === '済'), nowPay = paid ? c33.value : current.payment;
+      paySheet(nowPay, paid).then(function (v) {
+        if (!v || v === nowPay) return;
+        loading(true);
+        call('payEdit', { key: pk, pay: v }).then(function (r) {
+          okToast(r.msg || '変えました');
+          return fetchOrder(pk).then(function (d2) { if (current && current.key === pk) { current = d2; renderOrder(false); } });
+        }).catch(function (er) { toast(er.message); }).then(function () { loading(false); });
+      });
+      return;
+    }
     if ((t = e.target.closest('[data-flag]'))) {
       var name = t.getAttribute('data-flag');
       t.classList.toggle('on');
@@ -4493,6 +4510,26 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       send(itemId, '済');
     }
   });
+
+  // ---- 支払方法を変える（12/18e〜） ----
+  function paySheet(nowPay, paid) {
+    return new Promise(function (resolve) {
+      var bg = document.createElement('div');
+      bg.className = 'sheet-bg';
+      bg.innerHTML = '<div class="sheet"><p><b>支払方法を変える</b>（' + esc(current.no) + '　今は ' + esc(nowPay || '空') + '）</p>' +
+        '<div class="meta" style="margin-bottom:8px">' + (paid ? 'もう「お支払いいただく」が済です。支払方法を入れかえて、受注シートも書きかえます。現金になった・現金でなくなったときは、小口現金も直します。' : 'まだお支払い前です。受注シートの支払方法だけ書きかえます（受け取るときは「お支払いいただく」で選んでください）。') + '</div>' +
+        '<div class="opts" style="margin-bottom:10px">' + ['現金', 'カード', '振込', '掛け振込'].map(function (p) {
+          return '<button class="opt' + (p === nowPay ? ' on' : '') + '" data-pv="' + p + '" style="' + (p === nowPay ? 'outline:2px solid #175CD3' : '') + '">' + p + '</button>';
+        }).join('') + '</div>' +
+        '<div class="two"><button data-a="0">やめる</button></div></div>';
+      bg.addEventListener('click', function (e) {
+        var pv = e.target.getAttribute && e.target.getAttribute('data-pv');
+        if (pv) { bg.remove(); resolve(pv); return; }
+        if (e.target === bg || e.target.getAttribute('data-a') === '0') { bg.remove(); resolve(null); }
+      });
+      document.body.appendChild(bg);
+    });
+  }
 
   // ---- 日程の変更 ----
   function redateSheet() {
