@@ -462,7 +462,7 @@
   body.pc.pcw main { max-width: 1440px; }
   /* 12/19c：集計・経営の試算・在庫・マイページなどは、見出し（.h2）ごとのかたまりを2〜3列にならべる（スクロールを短く） */
   body.pc.pccol main { max-width: 1600px; }
-  body.pc.pccol main.pcgrid { column-width: 470px; column-gap: 24px; }
+  body.pc.pccol main.pcgrid { column-width: 400px; column-gap: 24px; } /* 12/19d：幅 1200px でも2列に */
   body.pc.pccol .pcsec { break-inside: avoid; -webkit-column-break-inside: avoid; display: block; padding-bottom: 8px; }
   body.pc.pccol .pcsec.pctop { column-span: all; -webkit-column-span: all; }
   body.pc.pccol .pcsec > .h2:first-child { margin-top: 6px; }
@@ -530,7 +530,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-19c';
+  var SCREEN_VERSION = '2026-12-19d';
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
   var IN_GAS = !!(window.google && google.script && google.script.run);
@@ -1711,7 +1711,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     var col = pc && PC_COL.test(h);
     document.body.classList.toggle('pccol', col);
     document.body.classList.toggle('pcw', pc && !col && (h === '#/' || /^#\/(list|cal|wk|kt)/.test(h)));
-    if (!col) $('main').classList.remove('pcgrid');
+    if (!col) $('main').classList.remove('pcgrid'); else pcSectionize(); // 12/19d：幅を変えたときも今の中身をかたまりに
     var split = pc && h.indexOf('#/order/') === 0;
     document.body.classList.toggle('split', split);
     if (split) renderSide(); else $('side').innerHTML = '';
@@ -1725,7 +1725,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     var m = $('main');
     if (!m || pcBusy || !document.body.classList.contains('pccol')) return;
     var nodes = Array.prototype.slice.call(m.childNodes);
-    if (nodes.every(function (n) { return n.nodeType === 1 ? n.classList.contains('pcsec') : !String(n.textContent || '').trim(); })) return;
+    if (nodes.every(function (n) { return n.nodeType === 1 ? n.classList.contains('pcsec') : !String(n.textContent || '').trim(); })) { if (nodes.length) m.classList.add('pcgrid'); return; } // 12/19d：せまくしてから広げたときも段組にもどす
     pcBusy = true;
     var frag = document.createDocumentFragment(), cur = null;
     var open = function (top) { cur = document.createElement('div'); cur.className = 'pcsec' + (top ? ' pctop' : ''); frag.appendChild(cur); };
