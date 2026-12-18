@@ -524,7 +524,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-19a';
+  var SCREEN_VERSION = '2026-12-19b';
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
   var IN_GAS = !!(window.google && google.script && google.script.run);
@@ -2675,10 +2675,20 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
         '<div class="note">表の数字は値上げ後の営業利益（1か月）。今は ' + y(N.op) + '。緑は今より多い、赤は今より少ない。値上げ分はまるごと限界利益になるので、右の列の割合までなら客が減っても限界利益は今と同じです。どれくらい客が減るかは分からないので、表で幅を見てください。' + (c.any ? '（ラインナップを外した分は入れていません）' : '') + '</div>';
     }
     // 6. 月ごと（材料費のもと・財務の仕入れ）
-    html += '<div class="h2">月ごと</div><div style="overflow-x:auto"><table class="t" style="font-size:12px"><tr><th>月</th><th class="n">売上</th><th class="n">材料費</th><th class="n">限界利益</th><th class="n">率</th><th class="n">営業利益</th></tr>' +
+    html += '<div class="h2">月ごと</div>';
+    var tg = d.tgs; // 12/19b：棚卸表（Google のシート）。店長・管理者だけ届く
+    if (tg && tg.err) html += '<div class="note">棚卸表（シート）を読めませんでした（' + esc(tg.err) + '）</div>';
+    else if (tg && tg.url) html += '<div class="note">📒 <a href="' + esc(tg.url) + '" target="_blank" rel="noopener">棚卸表（Google のシート）を開く</a>　本物：<b>' + esc(tg.truth) + '</b>　' + esc(ymS(tg.start)) + 'から業務アプリが書く' + (tg.last ? '<br>最後に書いた：' + esc(tg.last) : '') + '</div>';
+    var tgCell = function (ym) {
+      var t = tg && tg.months && tg.months[ym];
+      if (!t) return '';
+      if (t.done) return '<div class="meta" style="font-size:11px">📒 締めた' + (me && me.role === '管理者' ? ' <a href="javascript:void 0" data-tgsundo="' + esc(ym) + '">外す</a>' : '') + '</div>';
+      return '<div><a href="javascript:void 0" data-tgsclose="' + esc(ym) + '" style="font-size:11px">📒 棚卸表を締める</a></div>';
+    };
+    html += '<div style="overflow-x:auto"><table class="t" style="font-size:12px"><tr><th>月</th><th class="n">売上</th><th class="n">材料費</th><th class="n">限界利益</th><th class="n">率</th><th class="n">営業利益</th></tr>' +
       d.months.filter(function (m) { return m.in12 || m.cur; }).reverse().map(function (m) {
         var ed = '<div class="meta">' + (m.src === '棚卸表' ? '棚卸表' + (m.other ? '＋そのほか ' + y(m.other) : '') : 'アプリの見込み') + (m.buy !== null && m.buy !== undefined ? '<br>財務の仕入れ ' + y(m.buy) : '') + '</div>';
-        var tr = '<tr><td>' + ymS(m.ym) + (m.cur ? '<div class="meta">途中</div>' : '') + (m.in12 && !m.cur && d.canEdit ? '<div><a href="javascript:void 0" data-mgedit="' + esc(m.ym) + '" style="font-size:11px">財務の仕入れ</a></div>' : '') + '</td>' +
+        var tr = '<tr><td>' + ymS(m.ym) + (m.cur ? '<div class="meta">途中</div>' : '') + (m.in12 && !m.cur && d.canEdit ? '<div><a href="javascript:void 0" data-mgedit="' + esc(m.ym) + '" style="font-size:11px">財務の仕入れ</a></div>' : '') + (d.canEdit && !m.cur ? tgCell(m.ym) : '') + '</td>' +
           '<td class="n">' + y(m.sales) + '<div class="meta">' + m.n + '件' + (m.junk ? '・売却 ' + y(m.junk) : '') + '</div></td><td class="n">' + y(m.mat) + ed + '</td><td class="n">' + y(m.mg) + '</td><td class="n">' + pc(m.sales ? m.mg / m.sales : null) + '</td>' +
           '<td class="n" style="' + (m.cur ? '' : sg(m.mg - c.F)) + '">' + (m.cur ? '―' : y(m.mg - c.F)) + '</td></tr>';
         if (m.warns && m.warns.length) tr += '<tr><td colspan="6" class="meta" style="color:#B54708">⚠️ ' + m.warns.map(esc).join('<br>⚠️ ') + '</td></tr>';
@@ -2759,6 +2769,16 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       if (buy !== '' && !/^-?\d+(\.\d+)?$/.test(buy)) { toast('金額は数字で入れてください'); return; }
       loading(true);
       call('mgmtTana', { ym: ym, buy: buy, memo: mi ? mi.value : '' }).then(function (d) { mgData = d; mgEdit = null; renderMgmt(); okToast('保存しました'); }).catch(function (er) { toast(er.message); }).then(function () { loading(false); });
+      return;
+    }
+    var tc = e.target.closest('[data-tgsclose],[data-tgsundo]'); // 12/19b：棚卸表（シート）の締め
+    if (tc) {
+      e.preventDefault();
+      var undo = tc.hasAttribute('data-tgsundo'), tym = tc.getAttribute(undo ? 'data-tgsundo' : 'data-tgsclose');
+      var ymS = function (x) { return String(x || '').replace('-', '/'); };
+      if (!window.confirm(ymS(tym) + ' の棚卸表を' + (undo ? '締めを外します（シートを書けるようにもどす）' : '締めます。月初の数を固定して、シートを書けないようにします') + '。よろしいですか？')) return;
+      loading(true);
+      call('tanaClose', { ym: tym, undo: undo }).then(function (d) { mgData = d; renderMgmt(); okToast(ymS(tym) + (undo ? ' の締めを外しました' : ' の棚卸表を締めました')); }).catch(function (er) { toast(er.message); }).then(function () { loading(false); });
       return;
     }
     var pk = e.target.closest('[data-mgpick]');
