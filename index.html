@@ -275,6 +275,13 @@
   .wktbl td.n, .wktbl th.n { text-align: right; white-space: nowrap; }
   .obbar { position: fixed; left: 8px; right: 8px; bottom: calc(60px + env(safe-area-inset-bottom)); z-index: 22; background: #1D2939; color: #fff; font-size: 13px; font-weight: 700; padding: 9px 12px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.25); line-height: 1.4; cursor: pointer; }
   .obbar.bad { background: #B42318; }
+  /* 新しい受注の送り待ち（12/19n〜） */
+  #nqBar { padding: 0 10px; }
+  #nqBar .nq { display: flex; align-items: center; gap: 8px; margin: 6px auto 0; max-width: 760px; padding: 8px 10px; border-radius: 8px; font-size: 13px; font-weight: 700; background: #EEF4FF; color: #1D2939; }
+  #nqBar .nq.ok { background: #ECFDF3; color: #05603A; }
+  #nqBar .nq.bad { background: #FDECEA; color: #B42318; }
+  #nqBar .nq .tx { flex: 1; min-width: 0; }
+  #nqBar .nq button, #nqBar .nq a { flex: none; font-size: 12px; padding: 5px 9px; border-radius: 6px; border: 1px solid currentColor; background: #fff; color: inherit; text-decoration: none; }
   body.obon main { padding-bottom: 150px; }
   body.obon #wkChip { bottom: calc(112px + env(safe-area-inset-bottom)); }
   body.obon #toast { bottom: 132px; }
@@ -512,6 +519,7 @@
     <button id="lang" data-notr style="margin-right:6px;padding:6px 8px">🌐</button>
     <button id="reload">更新</button>
   </header>
+  <div id="nqBar"></div>
   <div id="pcWrap"><aside id="side"></aside><main id="main"></main></div>
   <nav class="tabbar"><div class="pclogo" style="display:none">HVRC 業務</div><button data-nav="#/list">修理</button><button data-nav="#/cal">予定</button><button data-nav="#/inv">在庫</button><button data-nav="#/me">マイページ</button><div class="pcsep" style="display:none"></div><button class="pconly" data-nav="#/mgmt">経営の試算</button><button class="pconly pcboss" data-nav="#/stats">売上・件数の集計</button><button class="pconly pcboss" data-nav="#/profit">粗利と品質</button><button class="pconly" data-nav="#/find">過去の修理をさがす</button><button class="pconly" data-nav="#/new">＋ 新しい受注</button></nav>
 </div>
@@ -568,7 +576,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-19i';
+  var SCREEN_VERSION = '2026-12-19n';
   window.HV_SCREEN_VERSION = SCREEN_VERSION; // 見張り役へ送るエラーに付ける（12/19i）
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
@@ -7779,7 +7787,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     var undo = tr.getAttribute('data-lresale') === 'undo', no = cuData.unitNo;
     confirmSheet(undo ? no + ' を再販用ユニットから外して、計測待ち（未計測）に戻しますか？' : no + ' を、検査しないで「再販用ユニット」にしますか？', undo ? '計測待ちに戻す' : '再販用ユニットにする').then(function (ok) {
       if (!ok) return; loading(true);
-      call('cntResale', { unitNo: no, undo: undo }).then(function (d) { invData = null; okToast(d.note); openCntUnit(no); }).catch(function (er) { toast(er.message); }).then(function () { loading(false); });
+      call('cntResale', { unitNo: no, undo: undo }).then(function (d) { invData = null; okToast(d.note); openCntUnit(no, d); }) /* 12/19m：返事にユニットの中身があるので聞き直さない */.catch(function (er) { toast(er.message); }).then(function () { loading(false); });
     });
   });
   document.addEventListener('click', function (e) {
@@ -7788,12 +7796,12 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     var x = cuData.left[Number(t.getAttribute('data-lfix'))]; if (!x) return;
     lotFixSheet({ unitNo: cuData.unitNo, from: x.id, range: x.rangeRaw, rangeLabel: x.range, n: x.n }).then(function (d) { if (d) { invData = null; openCntUnit(cuData.unitNo); } });
   });
-  function openCntUnit(no) {
+  function openCntUnit(no, pre) { // pre：もう手元にあるユニットの中身（cntUnit と同じ形。12/19m〜）。あれば聞き直さない
     setNav('#/inv', '#/inv/clog');
     $('title').textContent = no;
     loading(true);
     scanHandlers.lotuqr = function (v) { return uqrSave(no, v).then(function (r) { if (r) openCntUnit(no); }); };
-    call('cntUnit', { unitNo: no }).then(function (u) {
+    (pre && pre.unitNo === no && pre.used && pre.left ? Promise.resolve(pre) : call('cntUnit', { unitNo: no })).then(function (u) {
       cuData = u;
       var r = u.result;
       var html = '<div class="head"><div class="big">' + esc(u.unitNo) + '</div><div class="meta">' + esc([u.kind, u.model, u.from ? (u.from.split('/')[1] || u.from) + ' の戻り' : u.supplier, u.state].filter(Boolean).join('・')) + '</div></div>';
@@ -9062,6 +9070,85 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     return '<div class="seg" data-nseg="' + name + '">' + opts.map(function (o) { return '<button type="button" data-v="' + esc(o) + '"' + (cur === o ? ' class="on"' : '') + '>' + esc(o) + '</button>'; }).join('') + '</div>';
   }
   function nKind() { return nForm.kinds.filter(function (k) { return k.name === nf.kind; })[0]; }
+  // ============================================================
+  // 新しい受注の送り待ち（12/19n〜）：登録を押したら待たずに次へ。この端末に残して Apps Script に送る
+  //   番号（_op）を付けて送るので、返事だけ届かずに送り直しても2回は登録しない（Apps Script が6時間おぼえる）
+  //   電波がない・アプリを閉じた → 次に開いたとき・電波が戻ったときに同じ番号で送り直す
+  //   同じ電話番号の受注がある → 帯の「確かめる」で、登録するか決める（そのときは新しい番号で force）
+  //   失敗（中身のまちがい）→ 帯の「入れ直す」で、入れた内容を戻して登録の画面を開く
+  // ============================================================
+  var NQ = { KEY: 'hvrc_nq', list: [], busy: {} };
+  function nqMine(x) { return me && x.who === me.staffId; }
+  function nqLoad() {
+    try { NQ.list = (JSON.parse(localStorage.getItem(NQ.KEY) || '[]') || []).filter(function (x) { return x && x.op && Date.now() - x.at < 3 * 86400000; }); } catch (e) { NQ.list = []; }
+    NQ.list.forEach(function (x) { if (x.st === 'send') x.st = 'wait'; }); // 閉じる前に送っていたもの：同じ番号で聞き直す
+  }
+  function nqSave() {
+    NQ.list = NQ.list.filter(function (x) { return !(x.st === 'ok' && Date.now() - (x.doneAt || 0) > 30 * 60000) && x.st !== 'gone'; });
+    try { localStorage.setItem(NQ.KEY, JSON.stringify(NQ.list)); } catch (e) { /* 入らなくても動く */ }
+    nqRender();
+  }
+  function nqSend(x) {
+    if (NQ.busy[x.op] || !nqMine(x)) return;
+    var op = x.op;
+    NQ.busy[op] = 1; x.st = 'send'; nqRender();
+    call('newSave', { f: x.f, force: !!x.force, _op: op }).then(function (r) {
+      if (r && r.dup) { x.st = 'dup'; x.dup = r.dup; return; }
+      x.st = 'ok'; x.r = r; x.doneAt = Date.now(); listCache = null;
+      okToast(r.no + ' で登録しました（' + x.name + '）');
+      call('newForm').then(function (d) { nForm = d; var el = $('nNext'); if (el && nf) { var k = nKind(); el.innerHTML = '登録すると <b>' + esc(d.next[k.prefix] || (k.prefix + '?')) + '</b> になります（目安）'; } }).catch(function () { /* 目安なのでなくてよい */ });
+    }).catch(function (e) {
+      var m = String(e && e.message || e);
+      if ((e && e.net) || /ロック|Lock|処理しています|混んで|timed? ?out|タイムアウト/i.test(m)) x.st = 'wait'; // 電波・混んでいる → 同じ番号であとで送り直す
+      else { x.st = 'err'; x.msg = m; }
+    }).then(function () { delete NQ.busy[op]; nqSave(); });
+  }
+  function nqKick() { NQ.list.forEach(function (x) { if (x.st === 'wait' && nqMine(x)) nqSend(x); }); }
+  function nqRender() {
+    var b = $('nqBar'); if (!b) return;
+    var mine = NQ.list.filter(nqMine);
+    b.innerHTML = mine.map(function (x) {
+      var nm = esc(x.name || '（名前なし）') + (x.kind && x.kind !== '修理' ? '・' + esc(x.kind) : '');
+      if (x.st === 'ok') return '<div class="nq ok"><span class="tx">✓ <b>' + esc(x.r.no) + '</b> で登録しました：' + nm + (x.r.note ? '<div class="meta" style="font-weight:400">' + esc(x.r.note) + '</div>' : '') + '</span>' +
+        (x.r.hold ? '' : '<a href="#/order/' + encodeURIComponent(x.r.key) + '">開く</a>') + '<button data-nqx="' + esc(x.op) + '">×</button></div>';
+      if (x.st === 'dup') return '<div class="nq bad"><span class="tx">⚠ 同じ電話番号の受注があります：' + nm + '（まだ登録していません）</span><button data-nqdup="' + esc(x.op) + '">確かめる</button></div>';
+      if (x.st === 'err') return '<div class="nq bad"><span class="tx">✖ 登録できませんでした：' + nm + '<div class="meta" style="font-weight:400">' + esc(x.msg || '') + '</div></span>' +
+        (x.snap ? '<button data-nqfix="' + esc(x.op) + '">入れ直す</button>' : '') + '<button data-nqx="' + esc(x.op) + '">消す</button></div>';
+      if (x.st === 'wait') return '<div class="nq"><span class="tx">📴 送り待ち：' + nm + '（電波が戻ったら自動で送ります）</span><button data-nqgo="' + esc(x.op) + '">今送る</button></div>';
+      return '<div class="nq"><span class="tx">⏳ 登録しています：' + nm + '</span></div>';
+    }).join('');
+  }
+  function nqFind(op) { return NQ.list.filter(function (x) { return x.op === op; })[0]; }
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest('[data-nqx],[data-nqdup],[data-nqfix],[data-nqgo]');
+    if (!t || !$('nqBar').contains(t)) return;
+    var op = t.getAttribute('data-nqx') || t.getAttribute('data-nqdup') || t.getAttribute('data-nqfix') || t.getAttribute('data-nqgo'), x = nqFind(op);
+    if (!x) return;
+    if (t.hasAttribute('data-nqx')) {
+      if (x.st === 'err') { confirmSheet((x.name || '') + ' の受注は登録されていません。入れた内容を消しますか？', '消す').then(function (ok) { if (ok) { x.st = 'gone'; nqSave(); } }); return; }
+      x.st = 'gone'; nqSave(); return;
+    }
+    if (t.hasAttribute('data-nqgo')) { nqSend(x); return; }
+    if (t.hasAttribute('data-nqfix')) {
+      var d = Object.assign({}, x.snap, { at: Date.now(), who: me.staffId, hash: '#/new' });
+      x.st = 'gone'; nqSave();
+      try { localStorage.setItem(DRAFT.KEY, JSON.stringify(d)); } catch (er) { /* 戻せなくても登録の画面は開く */ }
+      draftBootD = d;
+      if (location.hash === '#/new') openNew(); else location.hash = '#/new';
+      return;
+    }
+    if (t.hasAttribute('data-nqdup')) {
+      var msg = '同じ電話番号の受注があります。\n' + (x.dup || []).map(function (o) { return (o.no || '番号なし') + '　' + o.date + '　' + [o.name, o.model].filter(Boolean).join('・'); }).join('\n') +
+        '\n\n別の受注として新しく登録しますか？（同じ受注なら「やめる」）';
+      confirmSheet(msg, '新しく登録する').then(function (ok) {
+        if (ok) { x.force = true; x.op = x.op.replace(/-f$/, '') + '-f'; nqSave(); nqSend(x); }
+        else { x.st = 'gone'; nqSave(); okToast('登録をやめました（' + (x.name || '') + '）'); }
+      });
+    }
+  });
+  window.addEventListener('online', function () { setTimeout(nqKick, 1500); });
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') setTimeout(nqKick, 1500); });
+  setInterval(nqKick, 60000);
   function renderNew() {
     var d = nForm;
     if (nResult) {
@@ -9860,7 +9947,17 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     if (nf.kind === 'その他' && !f.content) { toast('修理内容を入れてください'); $('nContent').focus(); return; }
     if (nf.kind === '再修理' && !f.parentKey && !f.parent) { toast('元の修理を選んでください'); return; }
     if (nf.kind === '単体販売' && !f.vs) { toast('ボルテージセンサーの「あり」か「なし」を選んでください'); var vsb = document.querySelector('[data-nseg="vs"]'); if (vsb) vsb.scrollIntoView({ block: 'center' }); return; }
+    // 12/19n〜：番号が決まるのを待たずに、すぐ次へ（送り待ち NQ。番号・同じ電話番号・失敗は上の帯で知らせる）
     var go = function () {
+      draftSnap(); var snap = null; try { snap = JSON.parse(localStorage.getItem(DRAFT.KEY) || 'null'); } catch (e) { snap = null; }
+      var x = { op: 'nq' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8), f: f, force: !!force, at: Date.now(), who: me.staffId, name: f.name || '', kind: nf.kind, snap: snap && snap.scr === 'new' ? snap : null, st: 'send' };
+      NQ.list.push(x); nqSave();
+      nResult = null; nfReset(); draftOn = null; draftBootD = null; try { localStorage.removeItem(DRAFT.KEY); } catch (e) { /* なくても動く */ } // 戻した内容を新しい欄に入れ直さない
+      renderNew(); window.scrollTo(0, 0);
+      okToast('登録を受け付けました（' + (x.name || '') + '）。番号は上に出ます');
+      nqSend(x);
+    };
+    var goWait = function () { // 前のやり方（番号が出るまで待つ）。いまは使わない
       $('nSave').disabled = true;
       loading(true);
       call('newSave', { f: f, force: !!force }).then(function (r) {
@@ -9930,6 +10027,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   if (meMem) { me = meMem; acctLabel(); draftBoot(); $('app').classList.remove('hidden'); route(); }
   else loading(true);
   obBar(); obFlushSoon(3000); // 前に送れなかった記録の続き（12/09a〜）
+  nqLoad(); nqRender(); setTimeout(nqKick, 2500); // 新しい受注の送り待ちの続き（12/19n〜）
   call('me').then(function (d) {
     me = d; fastSet(d.fast, d.fastActions); memPut('me', d); acctUpsert({ staffId: d.staffId, name: d.name, role: d.role, token: token }); acctLabel(); APP_VERSION = d.version || APP_VERSION; NEED_SCREEN = d.screen || d.version || NEED_SCREEN; versionCheck();
     wkLoad();
