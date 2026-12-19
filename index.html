@@ -576,7 +576,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-19n';
+  var SCREEN_VERSION = '2026-12-20a';
   window.HV_SCREEN_VERSION = SCREEN_VERSION; // 見張り役へ送るエラーに付ける（12/19i）
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
@@ -2882,13 +2882,25 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   // ---- 経営の試算（12/17a〜。FLコストの代わり。店長・管理者のマイページから） ----
   // 12/17c：材料費は棚卸表（締めた月）から。限界利益＝修理の売上＋ジャンク等の売却 − 材料費 − 送料・出張 − そのほかの変動費。戻り分は入れない（参考）
   var mgData = null, mgOff = {}, mgFill = false, mgEdit = null;
+  // 12/20a：経営の試算は mgmt（Cloudflare でも答える）で先に出し、店長・管理者の分（システムの費用・棚卸表〔シート〕の締め）は mgmtExtra であとから足す
+  function mgSet(d) {
+    var keep = mgData && mgData.needExtra ? { cost: mgData.cost, tgs: mgData.tgs } : null;
+    mgData = d;
+    if (!d || !d.needExtra) return;
+    if (keep && d.cost === undefined && d.tgs === undefined) { d.cost = keep.cost; d.tgs = keep.tgs; } // 前の分をとりあえず出す（あとで入れ替える）
+    call('mgmtExtra').then(function (x) {
+      if (mgData !== d || !x) return;
+      d.cost = x.cost; d.tgs = x.tgs;
+      if (location.hash === '#/mgmt' && !mgEdit) renderMgmt();
+    }).catch(function () { /* 足せなくても試算は出ている */ });
+  }
   function openMgmt() {
     setNav('#/me', '#/me');
     $('title').textContent = '経営の試算';
     if (mgData) { renderMgmt(); return; }
     $('main').innerHTML = '<div class="empty">計算しています…（粗利の計算を使うので、はじめは少しかかります）</div>';
     loading(true);
-    call('mgmt').then(function (d) { mgData = d; if (location.hash === '#/mgmt') renderMgmt(); }).catch(function (e) { toast(e.message); $('main').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }).then(function () { loading(false); });
+    call('mgmt').then(function (d) { mgSet(d); if (location.hash === '#/mgmt') renderMgmt(); }).catch(function (e) { toast(e.message); $('main').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }).then(function () { loading(false); });
   }
   function mgCalc(d) {
     var T = d.total || {}, M = d.nMonths || 12, F = (d.labor || 0) + (d.fixedOther || 0);
@@ -3097,7 +3109,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       var buy = String(bi ? bi.value : '').replace(/[,，¥円\s]/g, '').replace(/[０-９]/g, function (ch) { return String.fromCharCode(ch.charCodeAt(0) - 65248); }).replace(/^[−ー－]/, '-');
       if (buy !== '' && !/^-?\d+(\.\d+)?$/.test(buy)) { toast('金額は数字で入れてください'); return; }
       loading(true);
-      call('mgmtTana', { ym: ym, buy: buy, memo: mi ? mi.value : '' }).then(function (d) { mgData = d; mgEdit = null; renderMgmt(); okToast('保存しました'); }).catch(function (er) { toast(er.message); }).then(function () { loading(false); });
+      call('mgmtTana', { ym: ym, buy: buy, memo: mi ? mi.value : '' }).then(function (d) { mgSet(d); mgEdit = null; renderMgmt(); okToast('保存しました'); }).catch(function (er) { toast(er.message); }).then(function () { loading(false); });
       return;
     }
     var tc = e.target.closest('[data-tgsclose],[data-tgsundo]'); // 12/19b：棚卸表（シート）の締め
@@ -3107,7 +3119,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       var ymS = function (x) { return String(x || '').replace('-', '/'); };
       if (!window.confirm(ymS(tym) + ' の棚卸表を' + (undo ? '締めを外します（シートを書けるようにもどす）' : '締めます。月初の数を固定して、シートを書けないようにします') + '。よろしいですか？')) return;
       loading(true);
-      call('tanaClose', { ym: tym, undo: undo }).then(function (d) { mgData = d; renderMgmt(); okToast(ymS(tym) + (undo ? ' の締めを外しました' : ' の棚卸表を締めました')); }).catch(function (er) { toast(er.message); }).then(function () { loading(false); });
+      call('tanaClose', { ym: tym, undo: undo }).then(function (d) { mgSet(d); renderMgmt(); okToast(ymS(tym) + (undo ? ' の締めを外しました' : ' の棚卸表を締めました')); }).catch(function (er) { toast(er.message); }).then(function () { loading(false); });
       return;
     }
     var pk = e.target.closest('[data-mgpick]');
@@ -3121,7 +3133,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     }
     if (!e.target.closest('[data-mgfresh]')) return;
     loading(true);
-    call('mgmt', { fresh: true }).then(function (d) { mgData = d; renderMgmt(); okToast('計算し直しました'); }).catch(function (er) { toast(er.message); }).then(function () { loading(false); });
+    call('mgmt', { fresh: true }).then(function (d) { mgSet(d); renderMgmt(); okToast('計算し直しました'); }).catch(function (er) { toast(er.message); }).then(function () { loading(false); });
   });
   function openProfit() {
     setNav('#/list', '#/stats');
