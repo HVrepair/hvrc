@@ -202,6 +202,8 @@
   .chbtn { display: block; width: 100%; text-align: left; margin: 0 0 8px; padding: 10px 12px; border-radius: 10px; border: 2px solid #D0D5DD; background: #fff; font-size: 15px; }
   .chbtn small { display: block; color: #667085; font-size: 12px; margin-top: 2px; font-weight: 400; }
   .chbtn.blue { border-color: #175CD3; color: #175CD3; } .chbtn.orange { border-color: #F79009; color: #B54708; } .chbtn.x { text-align: center; color: #667085; }
+  .chbtn.line { border-color: #06C755; color: #05893B; } .chbtn:disabled { opacity: .55; border-color: #D0D5DD; color: #667085; }
+  .ctTxt { width: 100%; box-sizing: border-box; min-height: 120px; font-size: 15px; padding: 8px; border: 1px solid #D0D5DD; border-radius: 8px; margin: 4px 0 8px; }
   .sgbox { border: 2px solid #12B76A; background: #F6FEF9; border-radius: 12px; padding: 8px 10px; margin: 10px 0; }
   .sgtitle { font-size: 15px; font-weight: 800; color: #05603A; margin-bottom: 2px; }
   .sgcard { background: #fff; border: 2px solid #A6F4C5; border-radius: 10px; padding: 8px 10px; margin-top: 8px; }
@@ -581,7 +583,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-20d';
+  var SCREEN_VERSION = '2026-12-21a';
   window.HV_SCREEN_VERSION = SCREEN_VERSION; // 見張り役へ送るエラーに付ける（12/19i）
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
@@ -1511,7 +1513,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     if (d.todos) h += tdOfDay(d, day).map(function (x) { return '<div class="clrow" style="cursor:default"><span class="t">' + esc(x.time || '') + '</span><span class="sb" style="background:' + (x.late ? '#B42318' : '#E08A00') + (x.done ? ';opacity:.4' : '') + '"></span><span' + (x.done ? ' style="text-decoration:line-through;color:#98A2B3"' : '') + '>✅ ' + esc(x.title) + '<small class="meta">　担当：' + esc(x.whoNames) + '</small></span></div>'; }).join('');
     h += evs.map(function (ev) { return '<div class="clrow" style="cursor:default"><span class="t">' + esc(ev.time || '') + '</span><span class="sb" style="background:' + (ev.private ? '#667085' : '#6B4FA0') + '"></span><span>' + (ev.private ? '👤 ' : '') + (ev.fixed ? '🔒 ' : '') + esc(ev.title) + (ev.end ? '<small class="meta">〜' + esc(ev.end) + '</small>' : '') + staffTags(ev.who) + (ev.store ? '<small class="meta">　' + esc(ev.store) + '</small>' : '') + (ev.area ? '<small class="meta">　' + esc(ev.area) + '方面</small>' : '') + '</span></div>'; }).join('');
     h += list.map(function (o) {
-      return '<div class="clrow" data-key="' + esc(o.key) + '"><span class="t">' + esc(o.time || '―') + '</span><span class="sb" style="background:' + calColor(o) + (o.pct >= 100 ? ';opacity:.4' : '') + '"></span><span><b>' + esc(o.no) + '</b>' + staffTags(o.staff) + ' ' + esc(o.name) + '<small class="meta">　' + esc([o.model, o.store, o.kubun].filter(Boolean).join('・')) + (o.pct >= 100 ? '・完了' : '') + '</small></span></div>';
+      return '<div class="clrow" data-key="' + esc(o.key) + '"><span class="t">' + esc(o.time || '―') + '</span><span class="sb" style="background:' + calColor(o) + (o.pct >= 100 ? ';opacity:.4' : '') + '"></span><span><b>' + esc(o.no) + '</b>' + staffTags(o.staff) + ' ' + esc(o.name) + '<small class="meta">　' + esc([o.model, o.store, o.kubun].filter(Boolean).join('・')) + (o.area ? '・📍' + esc(o.area) + '方面' : '') + (o.pct >= 100 ? '・完了' : '') + '</small></span></div>';
     }).join('');
     return h;
   }
@@ -2097,7 +2099,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       return '<div class="card tap' + (cur && o.key === cur ? ' cur' : '') + '" data-key="' + esc(o.key) + '" style="' + staffFrame(o.staff) + '">' +
         '<div class="row1"><span class="no">' + esc(o.no) + staffTags(o.staff) + '</span><span class="date">' + esc(o.date) + '</span></div>' +
         '<div class="name">' + esc(o.name) + telLink(o.tel) + '</div>' +
-        '<div class="meta">' + esc([o.model, o.grade, o.store].filter(Boolean).join('・')) + '</div>' +
+        '<div class="meta">' + esc([o.model, o.grade, o.store].filter(Boolean).join('・')) + (o.area ? '　<b style="color:#B54708">📍' + esc(o.area) + '方面</b>' : '') + '</div>' +
         '<div class="chips"><span class="chip kind">' + esc(o.kind) + '</span>' +
           (o.state ? '<span class="chip ' + (full ? 'done' : 'state') + '">' + esc(o.state) + '</span>' : '') +
           (o.nochg && !full ? '<span class="chip bus">未充電</span>' : '') +
@@ -2274,7 +2276,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       if (r.free) {
         html += '<div class="h2">近い空き（同じ場所・10日のあいだ）</div>' + (r.free.length ? r.free.map(function (x) {
           return '<div class="card tap" data-canfree="' + esc(x.date + '|' + x.time) + '"><div class="row1"><span class="no">' + esc(x.level + '　' + x.label) + '</span><span class="date">この日時で調べる ›</span></div>' +
-            '<div class="meta">' + (x.staff ? '担当の案：' + esc(x.staff) + 'さん' : '') + (x.conds.length ? '<br>' + x.conds.slice(0, 2).map(esc).join('<br>') : '') + '</div></div>';
+            '<div class="meta">' + (x.same ? '<b style="color:#B54708">📍 同じ' + esc(x.area) + '方面：' + esc(x.same.join('・')) + '</b><br>' : '') + (x.staff ? '担当の案：' + esc(x.staff) + 'さん' : '') + (x.conds.length ? '<br>' + x.conds.slice(0, 2).map(esc).join('<br>') : '') + '</div></div>';
         }).join('') : '<div class="empty">10日のあいだに空きが見つかりませんでした</div>');
       }
       html += '<div class="note">' + esc(r.at) + ' 時点。判定のもと：修理1件 ' + r.settings.jobH + '時間・1人1日 ' + r.settings.dayH + '時間まで・営業 ' + r.settings.open + '〜' + r.settings.close + '時（インター・出張は' + r.settings.away + '時から）・充電は修理の' + r.settings.chgH + '時間前から（急ぐときも' + r.settings.chgMin + '時間）・充放電レーン ' + r.settings.lanes + '本・予備充放電 ' + r.settings.preH + '時間＋検査 ' + r.settings.inspH + '時間。数字は「設定」シートの「受注判定：…」で変えられます。' +
@@ -4436,6 +4438,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       (d.mileageCol ? '<div class="meta" id="oMileBox">' + mileHtml(d) + '</div>' : '') +
       (d.phone || d.phoneCol ? '<div class="meta">電話番号：' + (d.phone ? telLink(d.phone, true) : '<b>未入力</b>') + (d.phoneCol ? ' <button type="button" class="mini" data-telfix="1">' + (d.phone ? '直す' : '入れる') + '</button>' : '') + '</div>' : '') +
       (d.plate ? '<div class="meta">車のナンバー：<b>' + esc(d.plate) + '</b></div>' : '') +
+      (d.area && d.area.trip ? '<div class="meta">📍 出張の方面：<b>' + esc(d.area.area ? d.area.area + '方面' : 'まだ分かりません') + '</b>' + (d.area.auto ? '（住所から）' : d.area.set ? '（手で入れた）' : '') + ' <button type="button" class="mini" data-rearea="1">' + (d.area.area ? '変える' : '入れる') + '</button></div>' : '') + // 12/21a
       (d.kind !== 'その他' ? '<div class="meta">🩺 <a href="#/obd/' + encodeURIComponent(d.key) + '">診断機で読む（OBD2）</a></div>' : '') + // 12/19f
       (d.memo ? '<div class="memobox">📝 ' + esc(d.memo).replace(/\n/g, '<br>') + ' <button type="button" class="mini" data-memoadd="1">メモを足す</button></div>' : '<div class="meta">📝 メモ <button type="button" class="mini" data-memoadd="1">メモを足す</button></div>') +
       bizSignHtml(d) + obOrderHtml(d) +
@@ -4979,6 +4982,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
         retOpen(current.retNo, function () { location.hash = '#/order/' + encodeURIComponent(rk2); });
         return;
       }
+      if (itemId === 'C31') { contactOpen(it); return; } // ［お客様にご連絡］：LINE・電話・連絡なしから選ぶ（12/20i〜）
       if (isPhotoItem(it)) { openInline = openInline === itemId ? '' : itemId; renderOrder(false); if (openInline) photoLoad(); return; }
       if (isPlateItem(it)) { openInline = openInline === itemId ? '' : itemId; renderOrder(false); var pi = $('oPlate'); if (pi && openInline) pi.focus(); return; }
       if (it.type === '選択' || it.type === '入力') { openInline = openInline === itemId ? '' : itemId; renderOrder(false); return; }
@@ -4990,6 +4994,96 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       send(itemId, '済');
     }
   });
+
+  // ---- ［お客様にご連絡］（C31・12/20i〜・桜井さん）：LINE・電話・連絡なしの3つから選ぶ ----
+  //   LINE：文を見て直す →［送る］→ 送れたらチェック（入力値「LINE」）。送り直しはしない（電子受付が覚えている）
+  //   電話：番号を出す（押すとかかる）→ チェック（「電話」）／連絡なし：そのままチェック（「連絡なし」）
+  //   業者様・LINE とつながっていない・ブロック・もう送った・電波がない → LINE は押せない（理由を出す）
+  function ctUuid() {
+    try { if (window.crypto && crypto.randomUUID) return crypto.randomUUID(); } catch (e) { /* 下で作る */ }
+    var b = new Uint8Array(16);
+    if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(b); else for (var i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
+    b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+    var h = Array.prototype.map.call(b, function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+    return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
+  }
+  function ctText(d, r) {
+    var nm = String((r && r.lname) || d.name || '').trim().replace(/\s*様$/, '');
+    var stName = String((r && r.lstore) || '').trim(), shop = 'ハイブリッドバッテリーリペアセンター' + (/店$/.test(stName) ? stName : '');
+    var model = String(d.model || '').trim() || 'お車';
+    return (nm ? nm + '様\n' : '') + shop + 'です。\nお預かりしていた' + model + 'の修理が完了しました。';
+  }
+  function contactOpen(it) {
+    var d = current, key = d.key, tel = String(d.phone || '').trim();
+    var biz = d.store === '営業';
+    var st = { v: biz ? 'no' : netBad() ? 'no' : 'wait', why: biz ? '業者様には LINE で送りません' : netBad() ? '電波がないので、LINE は使えません' : 'LINE で送れるか確かめています…', r: null, text: '', sendId: ctUuid(), busy: false, msg: '', retry: false, view: 'pick' };
+    var bg = document.createElement('div');
+    bg.className = 'sheet-bg';
+    var head = '<p><b>お客様にご連絡</b>（' + esc(d.no) + (d.name ? '　' + esc(d.name) + '様' : '') + '）</p>';
+    function draw() {
+      if (st.view === 'line') {
+        bg.innerHTML = '<div class="sheet">' + head +
+          '<div class="meta">LINE で送る文（直せます）。<b>送ると、チェックを取り消しても、もう一度は送れません</b></div>' +
+          '<textarea class="ctTxt" id="ctTxt" rows="5" style="height:130px" maxlength="1000"' + (st.busy ? ' disabled' : '') + '>' + esc(st.text) + '</textarea>' +
+          (st.msg ? '<div class="meta" style="color:#B42318;margin-bottom:8px">' + esc(st.msg) + '</div>' : '') +
+          '<button type="button" class="chbtn line" data-ct="send"' + (st.busy ? ' disabled' : '') + ' style="text-align:center"><b>' + (st.busy ? '⏳ 送っています…' : st.retry ? '💬 もう一度送る' : '💬 送る') + '</b></button>' +
+          '<button type="button" class="chbtn x" data-ct="back"' + (st.busy ? ' disabled' : '') + '>もどる</button></div>';
+        return;
+      }
+      if (st.view === 'tel') {
+        bg.innerHTML = '<div class="sheet">' + head +
+          '<div style="margin:6px 0 12px">' + (tel ? telLink(tel, true) + '<div class="meta" style="margin-top:6px">押すと電話がかかります。チェックは付けました（電話）</div>' : '<b>番号なし</b><div class="meta" style="margin-top:6px">受注シートに電話番号がありません。チェックは付けました（電話）</div>') + '</div>' +
+          '<button type="button" class="chbtn x" data-ct="close">とじる</button></div>';
+        return;
+      }
+      bg.innerHTML = '<div class="sheet">' + head +
+        '<button type="button" class="chbtn line" data-ct="line"' + (st.v === 'ok' ? '' : ' disabled') + '><b>💬 LINE で送る</b><small>' + esc(st.v === 'ok' ? '「修理が完了しました」の文を見てから送ります' : st.why) + '</small></button>' +
+        '<button type="button" class="chbtn blue" data-ct="tel"><b>📞 電話</b><small>' + esc(tel ? tel + '（番号を出します。押すとかかります）' : '番号なし') + '</small></button>' +
+        '<button type="button" class="chbtn" data-ct="none"><b>連絡なし</b><small>店で待っているお客様など</small></button>' +
+        '<button type="button" class="chbtn x" data-ct="x">やめる</button></div>';
+    }
+    function close() { if (bg.parentNode) bg.parentNode.removeChild(bg); }
+    function doSend() {
+      var ta = $('ctTxt'); if (ta) st.text = ta.value;
+      if (!String(st.text).trim()) { st.msg = '文が空です'; draw(); return; }
+      st.busy = true; st.msg = ''; draw();
+      call('lineContact', { op: 'send', key: key, text: st.text, sendId: st.sendId }).then(function (r) {
+        st.busy = false;
+        if (r && r.sent) {
+          close(); okToast('LINE で送りました');
+          if (current && current.key === key) send('C31', '済', 'LINE');
+          return;
+        }
+        st.retry = !!(r && r.retry);
+        st.msg = (r && r.why) || '送れませんでした';
+        if (!st.retry) { st.v = 'no'; st.why = st.msg; st.view = 'pick'; toast(st.msg); }
+        draw();
+      }).catch(function (er) { st.busy = false; st.retry = true; st.msg = er.message + '（［もう一度送る］は二重には届きません）'; draw(); });
+    }
+    bg.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-ct]');
+      if (!b) { if (e.target === bg && !st.busy) close(); return; }
+      if (b.disabled) return;
+      var a = b.getAttribute('data-ct');
+      if (a === 'x' || a === 'close') { close(); return; }
+      if (a === 'none') { close(); send('C31', '済', '連絡なし'); return; }
+      if (a === 'tel') { st.view = 'tel'; draw(); send('C31', '済', '電話'); return; }
+      if (a === 'line') { if (!st.text) st.text = ctText(d, st.r); st.view = 'line'; draw(); var ta = $('ctTxt'); if (ta) ta.focus(); return; }
+      if (a === 'back') { var ta2 = $('ctTxt'); if (ta2) st.text = ta2.value; st.view = 'pick'; st.msg = ''; draw(); return; }
+      if (a === 'send') { doSend(); return; }
+    });
+    draw();
+    document.body.appendChild(bg);
+    if (st.v === 'wait') {
+      call('lineContact', { op: 'check', key: key }).then(function (r) {
+        st.r = r || {};
+        if (r && r.tel && !tel) tel = String(r.tel);
+        st.v = r && r.state === 'ok' ? 'ok' : 'no';
+        st.why = (r && r.why) || '確かめられませんでした';
+        if (st.view === 'pick') draw();
+      }).catch(function (er) { st.v = 'no'; st.why = er.message; if (st.view === 'pick') draw(); });
+    }
+  }
 
   // ---- 支払方法を変える（12/18e〜） ----
   function paySheet(nowPay, paid) {
@@ -5101,6 +5195,33 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
         okToast((d.notes || []).join('。'));
       });
     }).catch(function (er) { toast(er.message); }).then(function () { loading(false); });
+  });
+
+  // ---- 出張の方面を変える（12/21a）：「方面」シートの名前から。［住所から］で自動に戻す ----
+  document.addEventListener('click', function (e) {
+    if (!current || location.hash.indexOf('#/order/') !== 0 || !e.target.closest('[data-rearea]')) return;
+    var d = current, A = d.area || {}, key = d.key;
+    var bg = document.createElement('div');
+    bg.className = 'sheet-bg';
+    bg.innerHTML = '<div class="sheet" style="max-height:80vh;overflow:auto"><p><b>出張の方面</b>（' + esc(d.no) + '）</p>' +
+      '<div class="meta" style="margin-bottom:6px">同じ方面の出張を、予定表・新しい受注でまとめて見られるようにします</div>' +
+      '<button type="button" class="chbtn' + (!A.set ? ' blue' : '') + '" data-ar=""><b>住所から（自動）</b><small>' + esc(A.auto || !A.set ? (A.auto ? '今：' + A.area + '方面' : '住所から分かりません') : '手で入れたのをやめる') + '</small></button>' +
+      (A.list || []).map(function (x) { return '<button type="button" class="chbtn' + (A.set && A.area === x ? ' blue' : '') + '" data-ar="' + esc(x) + '"><b>' + esc(x) + '方面</b></button>'; }).join('') +
+      '<button type="button" class="chbtn x" data-ar="-">やめる</button></div>';
+    bg.addEventListener('click', function (ev) {
+      var b = ev.target.closest('[data-ar]');
+      if (!b) { if (ev.target === bg) bg.remove(); return; }
+      var v = b.getAttribute('data-ar');
+      bg.remove();
+      if (v === '-') return;
+      if ((v === '' && !A.set) || (A.set && v === A.area)) return;
+      loading(true);
+      call('orderArea', { key: key, area: v }).then(function (r) {
+        if (current && current.key === key) { current = r; renderOrder(false); }
+        okToast((r.notes || [])[0] || '保存しました');
+      }).catch(function (er) { toast(er.message); }).then(function () { loading(false); });
+    });
+    document.body.appendChild(bg);
   });
 
   function replanSheet(v) {
@@ -5335,7 +5456,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
 
   // ---- なぞってチェック：左の□を押したまま上下になぞると、通った項目にまとめてチェック ----
   var swipe = null, swipeEat = false;
-  function swipeOk(it) { return it && it.visible && !it.result && !it.pending && (it.type === 'チェック' || it.type === '自動'); }
+  function swipeOk(it) { return it && it.visible && !it.result && !it.pending && it.id !== 'C31' && (it.type === 'チェック' || it.type === '自動'); } // C31（お客様にご連絡）は、なぞっても入れない（LINE・電話・連絡なしを選ぶ。12/20i〜）
   function swipeAt(x, y) {
     var el = document.elementFromPoint(x, y);
     var row = el && el.closest ? el.closest('.item') : null;
@@ -9329,11 +9450,12 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     var store = nf.store || '';
     var js = /インター/.test(store) ? 'インター' : (store === '出張' || nf.kubun === '出張') ? '出張' : '苅田';
     if (model !== nAccTwoModel) { nAccTwoModel = model; nAccTwo = ''; } // 車種を変えたら、二人作業は車種どおりに戻す
-    var p = { ym: nCalCur(), store: js, model: model, grade: grade, address: js === '出張' ? nVal('nAddr') : '', zip: js === '出張' ? nVal('nZip') : '', area: js === '出張' ? nAccArea : '', two: nAccTwo };
+    var p = { ym: nCalCur(), store: js, model: model, grade: grade, address: js === '出張' ? nVal('nAddr') : '', zip: js === '出張' ? nVal('nZip') : '', area: js === '出張' ? nAccArea : '', two: nAccTwo,
+      co: js === '出張' && store === '営業' ? nVal('nName') : '' }; // 12/21a：営業は会社のほかの受注の住所から方面
     p.ok = !!(store && model && grade);
     return p;
   }
-  function nAccKey(p) { return [p.ym, p.store, p.model, p.grade, p.address, p.zip, p.area, p.two].join('|'); }
+  function nAccKey(p) { return [p.ym, p.store, p.model, p.grade, p.address, p.zip, p.area, p.two, p.co].join('|'); }
   function nAccNeed() {
     var p = nAccParams();
     if (!p || !p.ok) return;
@@ -9361,8 +9483,8 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   function nAccMark(day) {
     var a = nAccCur(); if (!a || !a.days[day]) return '';
     var x = a.days[day], i = nAccTimeIdx(a), lv = i === null ? x.best : (i >= 0 && i < x.lv.length ? x.lv.charAt(i) : '×');
-    if (!lv || lv === '-') return '';
-    return '<span class="accm acc' + NACC_RANK[lv] + '">' + lv + '</span>';
+    if (!lv || lv === '-') return x.same ? '<span title="同じ方面">📍</span>' : '';
+    return '<span class="accm acc' + NACC_RANK[lv] + '">' + lv + '</span>' + (x.same ? '<span title="同じ方面">📍</span>' : ''); // 12/21a：同じ方面の出張・予定がある日
   }
   function nAccLegend() {
     var p = nAccParams(), h = '<div id="nAccLg" style="margin-top:6px">';
@@ -9374,10 +9496,22 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     var twoOn = nAccTwo === '1' || (nAccTwo !== '0' && !!(a ? a.twoAuto : nAcc.data && nAcc.data.twoAuto));
     h += '<label class="meta" style="display:flex;gap:8px;align-items:center;margin:0 0 6px"><input type="checkbox" id="nAccTwo" style="width:22px;height:22px"' + (twoOn ? ' checked' : '') + '> 👥 二人作業（2人で行く）' + (a && a.twoAuto ? '<small>　この車種は二人作業</small>' : '') + '</label>';
     if (!a) return h + '<span class="meta">受けられるかを計算しています…</span></div>';
+    if (a.store === '出張') h += nAreaHtml(a); // 12/21a：同じ方面
     var t = nVal('nTime');
     h += '<div class="meta"><b class="acc0">◎</b> そのまま　<b class="acc1">○</b> 条件つき　<b class="acc2">△</b> 検査しだい　<b class="acc3" style="opacity:1">×</b> 受けられない　（' +
       (t ? '<b>' + esc(t) + '</b> で受けた場合' : '時刻がまだなので、その日のいちばん良い時間') + '・' + esc(a.store === '苅田' ? '苅田行橋店' : a.store === 'インター' ? '福岡インター店' : '出張') + '・' + esc(a.at) + ' 時点）</div>';
     return h + '</div>';
+  }
+  /** 出張先の方面と、この月の同じ方面の日（押すと修理日に入る）（12/21a） */
+  function nAreaHtml(a) {
+    if (!a.area) return '<div class="meta" style="margin:0 0 6px">📍 出張先の方面：まだ分かりません（住所か方面を入れると、同じ方面の出張がある日に📍が付きます）</div>';
+    var ds = Object.keys(a.days).map(Number).filter(function (d) { return a.days[d].same; }).sort(function (x, y) { return x - y; });
+    var h = '<div style="margin:0 0 6px;padding:6px 8px;background:#FFFAEB;border-radius:8px"><b>📍 ' + esc(a.area) + '方面</b><span class="meta">（📍＝この方面に出張・予定がある日。まとめて回れます）</span>';
+    if (!ds.length) return h + '<div class="meta">' + a.m + '月は、この方面の出張・予定はまだありません</div></div>';
+    return h + '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">' + ds.map(function (d) {
+      var dt = new Date(a.y, a.m - 1, d), x = a.days[d];
+      return '<button type="button" class="mini" data-npick="' + d + '" title="' + esc(x.same.join('・')) + '">' + a.m + '/' + d + '（' + '日月火水木金土'.charAt(dt.getDay()) + '）' + (x.best && x.best !== '-' ? ' ' + x.best : '') + '<small> ' + esc(x.same.slice(0, 2).join('・')) + (x.same.length > 2 ? ' ほか' : '') + '</small></button>';
+    }).join('') + '</div></div>';
   }
   function nAccDayHtml(day) {
     var a = nAccCur(); if (!a || !a.days[day]) return '';
@@ -9402,7 +9536,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       '<span class="meta">　' + esc(r.label) + (r.staff ? '　担当の案：<b>' + esc(r.staff) + 'さん</b>' : '') + '</span>';
     if (r.conds.length) h += '<ul style="margin:4px 0 0 18px;padding:0">' + r.conds.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>';
     if (r.reasons.length) h += '<ul style="margin:4px 0 0 18px;padding:0;color:#B42318">' + r.reasons.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>';
-    var mv = r.notes.filter(function (x) { return /^(移動|在庫|担当の案)/.test(x); });
+    var mv = r.notes.filter(function (x) { return /^(同じ方面|移動|在庫|担当の案)/.test(x); }); // 12/21a：同じ方面
     if (mv.length) h += '<div class="meta" style="margin-top:4px">' + mv.map(esc).join('<br>') + '</div>';
     return h + '</div>';
   }
