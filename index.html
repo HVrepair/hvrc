@@ -283,7 +283,12 @@
   #nqBar .nq .tx { flex: 1; min-width: 0; }
   #nqBar .nq button, #nqBar .nq a { flex: none; font-size: 12px; padding: 5px 9px; border-radius: 6px; border: 1px solid currentColor; background: #fff; color: inherit; text-decoration: none; }
   body.obon main { padding-bottom: 150px; }
-  body.obon #wkChip { bottom: calc(112px + env(safe-area-inset-bottom)); }
+  /* 12/20d：今の作業のチップは上（ユーザー名の左）へ */
+  header.bar #wkChip { position: static; margin-right: 6px; padding: 5px 10px; font-size: 13px; border-radius: 14px; box-shadow: none; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; }
+  header.bar #wkChip .t { font-weight: 400; margin-left: 3px; }
+  @media (max-width: 430px) { header.bar #wkChip { padding: 5px 8px; max-width: 88px; } header.bar #wkChip .t { display: none; } header.bar .title { min-width: 4.5em; } header.bar > button { flex: none; white-space: nowrap; padding-left: 6px !important; padding-right: 6px !important; margin-right: 4px !important; } header.bar #acct { max-width: 70px; } header.bar { padding-left: 10px; padding-right: 10px; } }
+  /* 12/20d：スマホの幅で上のバーがはみ出さないように、「更新」を小さく・すき間をつめる（桜井さん） */
+  @media (max-width: 480px) { header.bar { gap: 4px; padding-left: 8px; padding-right: 8px; } header.bar > button { flex: none; white-space: nowrap; margin-right: 0 !important; padding-left: 5px !important; padding-right: 5px !important; } header.bar .title { min-width: 2em; } header.bar #wkChip { max-width: 72px; margin-right: 0; } header.bar > #acct, header.bar > #lang { flex: 0 1 auto; min-width: 28px; overflow: hidden; } header.bar #reload { font-size: 11px; padding: 4px !important; } }
   body.obon #toast { bottom: 132px; }
   .item.queued .by { color: #475467; }
   #toast { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); background: #B42318; color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; z-index: 60; max-width: 90%; }
@@ -515,6 +520,7 @@
   <header class="bar">
     <button id="back" class="hidden">← 戻る</button>
     <div class="title" id="title">修理の一覧</div>
+    <button id="wkChip" class="hidden" type="button" data-notr></button>
     <button id="acct" data-notr style="margin-right:6px;padding:6px 8px;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">👤</button>
     <button id="lang" data-notr style="margin-right:6px;padding:6px 8px">🌐</button>
     <button id="reload">更新</button>
@@ -526,7 +532,6 @@
 
 <div id="loading" class="hidden">読み込み中…</div>
 <div id="toast" class="hidden"></div>
-<button id="wkChip" class="hidden" type="button" data-notr></button>
 <div id="wkHint" class="hidden"></div>
 
 <script>
@@ -576,7 +581,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-20b';
+  var SCREEN_VERSION = '2026-12-20d';
   window.HV_SCREEN_VERSION = SCREEN_VERSION; // 見張り役へ送るエラーに付ける（12/19i）
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
@@ -2410,7 +2415,8 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     if (!wkS || !wkS.working || !wkS.cur) { b.classList.add('hidden'); return; }
     var c = wkS.cur;
     b.classList.toggle('none', c.cat === '未選択');
-    b.textContent = '⏱ ' + (c.cat === '未選択' ? '今の作業を選ぶ' : c.cat + ' ' + wkHm(wkMinSince(c.since)));
+    b.innerHTML = '⏱ ' + (c.cat === '未選択' ? '作業を選ぶ' : esc(c.cat) + '<span class="t">' + wkHm(wkMinSince(c.since)) + '</span>'); // 12/20d：上のチップ。せまい画面では時間を出さない
+    b.title = c.cat === '未選択' ? '今の作業を選ぶ' : c.cat + ' ' + wkHm(wkMinSince(c.since));
     b.classList.remove('hidden');
   }
   setInterval(function () { if (!document.hidden && wkS && wkS.working) wkChip(); }, 60000); // 12/03c：見えているときだけ（記録は作業を切り替えたときの1回だけで、ずっと測ってはいない）
@@ -2442,7 +2448,11 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   }
   function wkSet(cat, ref, how) {
     wkHideHint();
-    return call('wkSet', { cat: cat, ref: ref || '', how: how || 'ボタン' }).then(function (d) { wkS = d; wkChip(); wkClose(); okToast(d.note); }).catch(function (e) { toast(e.message); });
+    // 12/20d：押したらすぐ切り替えて見せる（記録は裏で。失敗したら元に戻す）
+    var before = wkS ? JSON.parse(JSON.stringify(wkS)) : null;
+    if (wkS && wkS.working) { var n0 = new Date(); wkS.cur = { cat: cat, since: n0.getHours() + ':' + ('0' + n0.getMinutes()).slice(-2) }; wkChip(); }
+    wkClose(); okToast('作業：' + cat);
+    return call('wkSet', { cat: cat, ref: ref || '', how: how || 'ボタン' }).then(function (d) { wkS = d; wkChip(); }).catch(function (e) { wkS = before; wkChip(); toast('作業を切り替えられませんでした：' + e.message); });
   }
   // 切り替えの提案：チェックリスト・分解・検査を押したとき、今の作業とちがえば聞く（同じ提案は20分出さない）
   function wkHint(cat, ref) {
@@ -8813,21 +8823,39 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       invLoad(true).then(function () { if (location.hash === '#/inv/in') renderInbound(); }).catch(function () { /* 次に開いたときに読む */ });
     }).catch(function (e) { toast(e.message); }).then(function () { loading(false); });
   }
+  var inBusy = false; // 12/20d：入庫を送っているあいだ（何回も押さない・読まない）
+  // 12/20d：戻りの入庫のあとの C45・試験をつなぐ（返事を待たずに裏で。失敗したら1回だけやり直す）
+  function inAfter(unitNo, n) {
+    call('invInboundAfter', { unitNo: unitNo }).then(function (a) { if (a && a.notes && a.notes.length) okToast(unitNo + '：' + a.notes.join('／')); })
+      .catch(function (e) {
+        if (!n) { setTimeout(function () { inAfter(unitNo, 1); }, 4000); return; }
+        toast(unitNo + '：修理の「外した電池（戻り）を入庫する」のチェックを付けられませんでした（' + e.message + '）。修理の画面で付けてください');
+      });
+  }
   function doInbound(serial) {
+    if (inBusy) { toast('入庫しています。少し待ってください'); return; }
     var p = { kind: inMode, caseSerial: serial || '', cell: inCell, type: inType, resale: inMode === '戻り' && inResale, unitQr: inMode === '戻り' ? inUQr : '', busbar: $('inBus') ? $('inBus').value : '' }; // busbar（12/06b〜）：ケースのバスバー交換
     if (inMode === '戻り') { if (!inUnit) { toast('先に届いたユニットを選んでください'); return; } p.unitNo = inUnit; }
     else {
       p.model = $('inModel').value; p.supplier = $('inSup').value; p.price = $('inPrice').value; p.oldNo = $('inOld').value;
       if (!p.model) { toast('車種を選んでください'); return; }
     }
+    if (inMode === '戻り') p.later = true; // 12/20d：C45・試験をつなぐ は返事のあと（inAfter）
+    inBusy = true; loading(true, '入庫しています…');
+    document.querySelectorAll('#main button').forEach(function (b) { b.disabled = true; });
     return call('invInbound', p).then(function (r) {
+      inBusy = false; loading(false);
+      if (r && r.after) inAfter(r.unitNo, 0);
       inLast = r; inUnit = ''; inType = ''; inCell = 'G2'; inResale = false; inUQr = '';
       if (retGo && r && r.unitNo === retGo.unitNo) { var g = retGo; retGo = null; okToast('入庫しました：' + r.unitNo); invLoad(true).catch(function () {}); if (g.then) { g.then(); return; } } // 12/16b〜：元の画面へ
       // 12/16c：一覧の読み直しを待たずに、手元の一覧から抜いて先に結果を出す（読み直しは裏で）
       if (invData && invData.collect && r && r.unitNo) invData.collect = invData.collect.filter(function (u) { return u.unitNo !== r.unitNo; });
       renderInbound();
       invLoad(true).then(function () { if (location.hash === '#/inv/in') renderInbound(); }).catch(function () { /* 次に開いたときに読む */ });
-    }).catch(function (e) { toast(e.message); });
+    }).catch(function (e) {
+      inBusy = false; loading(false); toast(e.message);
+      document.querySelectorAll('#main button').forEach(function (b) { b.disabled = false; });
+    });
   }
 
   // ---- 分解 ----
