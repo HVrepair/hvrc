@@ -583,7 +583,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-21a';
+  var SCREEN_VERSION = '2026-12-21b';
   window.HV_SCREEN_VERSION = SCREEN_VERSION; // 見張り役へ送るエラーに付ける（12/19i）
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
@@ -1827,32 +1827,60 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     OBD.buf += s;
     if (OBD.buf.indexOf('>') >= 0 && OBD.wait) OBD.wait.done(OBD.buf.replace(/>/g, '').replace(/\r+/g, '\n').trim());
   }
+  // 12/21b：Bluefy で一覧が出ずにすぐ「2」で止まった → UUID を文字で渡す・押すたびに別のたずね方（3通り）・どこで止まったかを画面に残す
+  function obdUuid(x) { return typeof x === 'number' ? '0000' + ('000' + x.toString(16)).slice(-4) + '-0000-1000-8000-00805f9b34fb' : String(x).toLowerCase(); }
+  function obdErrText(e) {
+    if (e === undefined || e === null) return '（中身なし）';
+    if (typeof e !== 'object') return String(e) + '（' + typeof e + '）';
+    var t = [e.name, e.message, e.code !== undefined ? 'code ' + e.code : ''].filter(function (x) { return x !== undefined && x !== ''; }).join('・');
+    try { if (!t) t = JSON.stringify(e); } catch (er) { t = String(e); }
+    return t || String(e);
+  }
+  var OBD_ASK = [
+    function () { return { acceptAllDevices: true, optionalServices: OBD_SVCS.map(function (x) { return obdUuid(x.s); }) }; },
+    function () { return { filters: OBD_SVCS.map(function (x) { return { services: [obdUuid(x.s)] }; }).concat([{ namePrefix: 'OBD' }, { namePrefix: 'Veepeak' }, { namePrefix: 'VEEPEAK' }, { namePrefix: 'V-LINK' }, { namePrefix: 'IOS' }]), optionalServices: OBD_SVCS.map(function (x) { return obdUuid(x.s); }) }; },
+    function () { return { acceptAllDevices: true }; },
+  ];
+  OBD.ask = 0;
   function obdConnect() {
     if (!navigator.bluetooth) { toast('この画面は Bluefy で開いてください'); return; }
-    OBD.msg = 'つないでいます…'; renderObd();
-    navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: OBD_SVCS.map(function (x) { return x.s; }) })
+    var mode = OBD.ask % OBD_ASK.length, step = '一覧を出す（たずね方 ' + (mode + 1) + '/' + OBD_ASK.length + '）';
+    OBD.msg = 'つないでいます…（' + step + '）'; renderObd();
+    var opt;
+    try { opt = OBD_ASK[mode](); } catch (e0) { opt = { acceptAllDevices: true }; }
+    var req;
+    try { req = navigator.bluetooth.requestDevice(opt); } catch (e1) { req = Promise.reject(e1); }
+    Promise.resolve(req)
       .then(function (dev) {
+        step = 'つなぐ（' + ((dev && dev.name) || '名前なし') + '）';
         OBD.dev = dev;
         dev.addEventListener('gattserverdisconnected', function () { OBD.wr = null; OBD.nt = null; OBD.msg = '切れました（アダプタの電源・距離を確かめて、もう一度つなぐ）'; renderObd(); });
         return dev.gatt.connect();
       })
       .then(function (srv) {
+        step = '通信の入口をさがす';
         var i = 0;
         var next = function () {
           if (i >= OBD_SVCS.length) throw new Error('アダプタの通信の入口が見つかりません（FFF0・FFE0・18F0 などを試した）');
           var c = OBD_SVCS[i++];
-          return srv.getPrimaryService(c.s).then(function (sv) {
-            return Promise.all([sv.getCharacteristic(c.w), sv.getCharacteristic(c.n)]).then(function (ch) {
+          return srv.getPrimaryService(obdUuid(c.s)).then(function (sv) {
+            return Promise.all([sv.getCharacteristic(obdUuid(c.w)), sv.getCharacteristic(obdUuid(c.n))]).then(function (ch) {
               OBD.wr = ch[0]; OBD.nt = ch[1]; OBD.svc = (typeof c.s === 'number' ? c.s.toString(16) : c.s) + '（書く ' + (typeof c.w === 'number' ? c.w.toString(16) : c.w) + '・通知 ' + (typeof c.n === 'number' ? c.n.toString(16) : c.n) + '）';
             });
           }).catch(function () { return next(); });
         };
         return next();
       })
-      .then(function () { OBD.nt.addEventListener('characteristicvaluechanged', obdOnData); return OBD.nt.startNotifications(); })
-      .then(function () { OBD.t0 = Date.now(); OBD.log = []; obdLog('（つないだ）', (OBD.dev && OBD.dev.name || '') + ' ' + OBD.svc, 0); return obdInit(); })
+      .then(function () { step = '通知を始める'; OBD.nt.addEventListener('characteristicvaluechanged', obdOnData); return OBD.nt.startNotifications(); })
+      .then(function () { step = 'はじめの設定（ATZ など）'; OBD.t0 = Date.now(); OBD.log = []; obdLog('（つないだ）', (OBD.dev && OBD.dev.name || '') + ' ' + OBD.svc + '・たずね方 ' + (mode + 1), 0); return obdInit(); })
       .then(function () { OBD.msg = ''; renderObd(); okToast('つながりました'); })
-      .catch(function (e) { OBD.msg = ''; renderObd(); if (!/cancel/i.test(e && e.message || '')) toast('つなげませんでした：' + (e && e.message || e)); });
+      .catch(function (e) {
+        var et = obdErrText(e), cancel = /cancel/i.test(et) && step.indexOf('一覧') === 0;
+        if (step.indexOf('一覧') === 0 && !cancel) OBD.ask++; // 次に押したときは別のたずね方
+        OBD.msg = cancel ? '' : '⚠ つなげませんでした。止まったところ：' + step + '／エラー：' + et + (step.indexOf('一覧') === 0 ? '。もう一度［つなぐ］を押すと、別のたずね方（' + (OBD.ask % OBD_ASK.length + 1) + '/' + OBD_ASK.length + '）で試します' : '') + '（この文をそのまま Claude に伝えてください）';
+        renderObd();
+        if (!cancel) toast('つなげませんでした：' + et);
+      });
   }
   /** はじめの設定：ATZ → ATE0 → ATL0 → ATH1 → ATSP6（だめなら ATSP0） */
   function obdInit() {
