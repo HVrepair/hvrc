@@ -583,7 +583,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-21d';
+  var SCREEN_VERSION = '2026-12-21e';
   window.HV_SCREEN_VERSION = SCREEN_VERSION; // 見張り役へ送るエラーに付ける（12/19i）
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
@@ -1813,7 +1813,11 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     var p = [['ATSH7DF'], ['020200', 2000], ['020000', 2000], ['020C00', 2000], ['020500', 2000]];
     ['7E2', '7E3', '7E0'].forEach(function (e) {
       p.push(['ATSH' + e], ['2101', 2000, 'alive'], ['020200', 2000], ['020000', 2000], ['13', 2000], ['1300', 2000], ['13B0', 2000], ['1800FF00', 2000], ['1902FF', 2000],
-        ['12', 2000], ['1200', 2000], ['120000', 2000], ['12000000', 2000], ['12010000', 2000], ['12000A80', 2000], ['12010A80', 2000], ['1200FF00', 2000], ['2132', 2000], ['2133', 2000]);
+        ['12', 2000], ['1200', 2000], ['120000', 2000], ['120100', 2000], ['120200', 2000], ['12000A80', 2000], ['1200FF00', 2000],
+        // 12/21e：アクアで 12 は「7F 12 12」（サービスはあるが形がちがう）→ フリーズフレームの番号＋読み方（01＝21 と同じ番号で）を試す
+        ['12000181', 2000], ['12010181', 2000], ['12000198', 2000], ['12010198', 2000], ['12000192', 2000], ['12000187', 2000], ['12000101', 2000],
+        ['12000281', 2000], ['12000481', 2000], ['12040A80', 2000], ['120001', 2000], ['12000081', 2000], ['12810000', 2000], ['1281', 2000],
+        ['2132', 2000], ['2133', 2000]);
     });
     return p;
   }
@@ -1990,11 +1994,12 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
         }
         if (hdr !== '7E2' || ecu !== '7EA' || d[0] !== 0x61) return;
         var p = d[1], a = d.slice(2);
-        if (p === 0x81 && a.length >= 32) {
-          S.v = []; for (var k = 0; k < 14; k++) S.v.push(Math.round(w(a, 2 * k) * 79.99 / 65535 * 100) / 100);
-          S.aux = Math.round((w(a, 28) * 79.9 / 65535 - 40) * 100) / 100; S.vb = w(a, 30) / 10;
+        if (p === 0x81 && a.length >= 13) { // 12/21e：ブロックの数は返事の長さから（30プリウス・αは14、アクアは10）。後ろに補機・全体の電圧・ファン
+          var nb = Math.min(20, Math.floor((a.length - 4) / 2)); // 30プリウス 33バイト→14（最後にファン1バイト）・アクア 24バイト→10
+          S.v = []; for (var k = 0; k < nb; k++) S.v.push(Math.round(w(a, 2 * k) * 79.99 / 65535 * 100) / 100);
+          S.aux = Math.round((w(a, 2 * nb) * 79.9 / 65535 - 40) * 100) / 100; S.vb = w(a, 2 * nb + 2) / 10;
         } else if (p === 0x92 && a.length >= 7) { S.vmin = Math.round(w(a, 0) * 79.99 / 65535 * 100) / 100; S.minNo = a[2] + 1; S.vmax = Math.round(w(a, 3) * 79.99 / 65535 * 100) / 100; S.maxNo = a[5] + 1; S.nb = a[6]; }
-        else if (p === 0x95 && a.length >= 14) S.ir = a.slice(0, 14).map(function (v) { return v / 1000; });
+        else if (p === 0x95 && a.length >= 6) S.ir = a.slice(0, 20).map(function (v) { return v / 1000; }); // 12/21e：アクアは10
         else if (p === 0x98 && a.length >= 8) { S.ib = Math.round((w(a, 0) / 100 - 327.68) * 100) / 100; S.win = a[2] / 2 - 64; S.wout = a[3] / 2 - 64; S.dsoc = a[4] / 2; S.socIg = a[5] / 2; S.socMax = a[6] / 2; S.socMin = a[7] / 2; }
         else if (p === 0x87 && a.length >= 8) S.temp = [0, 1, 2, 3].map(function (k) { return Math.round((w(a, 2 * k) * 255.9 / 65535 - 50) * 10) / 10; });
         else if (p === 0x01 && a.length >= 22) S.soc = Math.round(a[21] * 20 / 51 * 10) / 10;
@@ -2003,7 +2008,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
         else if (p === 0x32 && a.length >= 31 && (a[29] || a[30])) S.inf = w(a, 29);
       });
     });
-    if (S.v && S.vmin === undefined) { var mn = Math.min.apply(null, S.v), mx = Math.max.apply(null, S.v); S.vmin = mn; S.vmax = mx; S.minNo = S.v.indexOf(mn) + 1; S.maxNo = S.v.indexOf(mx) + 1; }
+    if (S.v) { var mn = Math.min.apply(null, S.v), mx = Math.max.apply(null, S.v); S.vmin = mn; S.vmax = mx; S.minNo = S.v.indexOf(mn) + 1; S.maxNo = S.v.indexOf(mx) + 1; }
     if (S.v) S.vdiff = Math.round((Math.max.apply(null, S.v) - Math.min.apply(null, S.v)) * 100) / 100;
     if (S.inf && S.dtc.length) S.dtc = S.dtc.map(function (d0) { return d0 === 'P0A80' ? 'P0A80-' + S.inf : d0; });
     return S;
@@ -2026,10 +2031,10 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     if (S.v) {
       var mn = Math.min.apply(null, S.v), mx = Math.max.apply(null, S.v), lo = mn - 0.2, span = Math.max(0.4, mx - lo);
       h += '<div class="meta">ブロック電圧（V）　差 <b' + (S.vdiff >= 0.3 ? ' style="color:#B42318"' : '') + '>' + S.vdiff.toFixed(2) + ' V</b>・いちばん低い <b>#' + S.minNo + '</b>' + (S.vb ? '・全体 ' + S.vb + ' V' : '') + '</div>';
-      h += '<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:3px;margin:4px 0 8px">' + S.v.map(function (v, i) {
+      h += '<div style="display:grid;grid-template-columns:repeat(' + (S.v.length % 5 === 0 && S.v.length <= 10 ? 5 : 7) + ',1fr);gap:3px;margin:4px 0 8px">' + S.v.map(function (v, i) {
         var low = v === mn, pct = Math.max(8, Math.round((v - lo) / span * 100));
         return '<div style="text-align:center;font-size:11px;padding:3px 0;border-radius:6px;background:' + (low ? '#FEE4E2' : '#F2F4F7') + '"><div style="color:#667085">#' + (i + 1) + '</div><div style="height:28px;display:flex;align-items:flex-end;justify-content:center"><div style="width:60%;height:' + pct + '%;background:' + (low ? '#D92D20' : '#2E90FA') + ';border-radius:2px"></div></div><b' + (low ? ' style="color:#B42318"' : '') + '>' + v.toFixed(2) + '</b>' +
-          (S.ir ? '<div style="color:#667085">' + Math.round(S.ir[i] * 1000) + 'mΩ</div>' : '') + '</div>';
+          (S.ir && S.ir[i] !== undefined ? '<div style="color:#667085">' + Math.round(S.ir[i] * 1000) + 'mΩ</div>' : '') + '</div>';
       }).join('') + '</div>';
     }
     var row = function (k, v) { return v === undefined || v === null || v === '' ? '' : '<div style="display:flex;justify-content:space-between;border-top:1px solid #EAECF0;padding:3px 0"><span class="meta">' + k + '</span><b>' + v + '</b></div>'; };
@@ -2037,7 +2042,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       row('SOC 最大・最小（IG-ON から）', S.socMax !== undefined ? S.socMax + '・' + S.socMin + ' %' : '') + row('電池の電流', S.ib !== undefined ? S.ib + ' A' : '') +
       row('電池の温度（吸気・TB1〜3）', S.temp ? S.temp.join('・') + ' ℃' : '') + row('補機バッテリー', S.aux !== undefined ? S.aux + ' V' : '') +
       row('INF コード（エラーのときの記録）', S.inf ? String(S.inf) : '');
-    h += '<div class="meta" style="margin-top:4px">内部抵抗はブロックの下（mΩ）。読み方は 30プリウス・プリウスαで確かめたもの。ほかの車種はまだ確かめていません</div>';
+    h += '<div class="meta" style="margin-top:4px">内部抵抗はブロックの下（mΩ）。読み方は 30プリウス・プリウスα・アクアで確かめたもの。ほかの車種はまだ確かめていません</div>';
     return h + '</div>';
   }
   /** 見続ける：2181・2192・2198 を2秒ごと（止めるまで） */
