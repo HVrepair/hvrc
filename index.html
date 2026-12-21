@@ -583,7 +583,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-21f';
+  var SCREEN_VERSION = '2026-12-21g';
   window.HV_SCREEN_VERSION = SCREEN_VERSION; // 見張り役へ送るエラーに付ける（12/19i）
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
@@ -1911,7 +1911,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   function obdRunAll() {
     if (OBD.busy) return;
     obdReadForm();
-    OBD.busy = true; OBD.stop = false; OBD.saved = null;
+    OBD.busy = true; OBD.stop = false; OBD.saved = null; OBD.sum = null; // 12/21g：途中で切れても前の読んだ値を残さない
     obdLog('（記録のはじめ）', '車種 ' + OBD.car + '・メーター ' + OBD.km + ' km・' + OBD.when + (OBD.memo ? '・' + OBD.memo : '') + (OBD.ffOnly ? '・エラーのときの記録だけ' : ''), 0);
     var plan = OBD.nowOnly ? [['ATSH7DF'], ['0101'], ['03'], ['07']] // 12/21d：今の値だけ（10秒ほど）
       : [['ATSH7DF'], ['0101'], ['03'], ['07'], ['0A'], ['01A6']].concat(obdFfPlan()); // 12/21c：フリーズフレームも
@@ -1952,7 +1952,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       });
     });
     chain.then(function () { obdLog('（記録のおわり）', OBD.stop ? '止めた' : 'おわり', 0); try { OBD.sum = obdSum(obdLastRun(OBD.log)); } catch (e) { OBD.sum = null; } })
-      .catch(function (e) { obdLog('（エラー）', e.message, 0); toast(e.message); })
+      .catch(function (e) { obdLog('（エラー）', e.message, 0); toast(e.message); try { var s1 = obdSum(obdLastRun(OBD.log)); s1.part = true; OBD.sum = (s1.v || s1.dtc.length) ? s1 : null; } catch (e2) { OBD.sum = null; } }) // 12/21g：読めたところまで（途中）
       .then(function () { OBD.busy = false; try { localStorage.setItem('hv_obd_last', obdText()); } catch (e) { /* 入らなくても動く */ } renderObd(); });
     renderObd();
   }
@@ -2013,6 +2013,22 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     if (S.inf && S.dtc.length) S.dtc = S.dtc.map(function (d0) { return d0 === 'P0A80' ? 'P0A80-' + S.inf : d0; });
     return S;
   }
+  // ---- エラーコードの名前（12/21g・桜井さん：P0A80 なら「電池内部異常」など）。トヨタのハイブリッドでよく出るもの。ないコードは番号だけ ----
+  var OBD_DTC_NAME = {
+    P0A80: '電池内部異常（ハイブリッドバッテリーの劣化）', P0A7F: 'ハイブリッドバッテリーの劣化', P0A7E: 'ハイブリッドバッテリーの温度が高い',
+    P0A81: '電池の冷却ファン 系統', P0A82: '電池の冷却ファン 性能', P0A84: '電池の冷却ファン 電圧が低い', P0A85: '電池の冷却ファン 電圧が高い',
+    P0A9C: '電池の温度センサー 系統', P0A9D: '電池の温度センサー 電圧が低い', P0A9E: '電池の温度センサー 電圧が高い',
+    P0AC0: '電池の電流センサー 系統', P0AFA: 'ハイブリッドバッテリーの電圧が低い', P0AA6: '高電圧の絶縁の低下（漏電）', P0A1F: '電池の制御 ECU',
+    P0A93: 'インバーターの冷却（ウォーターポンプ）', P0A94: '昇圧コンバーターの性能', P0A08: 'DC/DC コンバーター 系統', P0A0F: 'エンジンがかからない',
+    P3000: 'ハイブリッドバッテリーの制御 系統', P3004: '電源ケーブル 系統', P3190: 'エンジンの出力が足りない（燃料切れなど）', P0560: '補機バッテリーの電圧',
+  };
+  function obdDtcName(code) {
+    var c = String(code || '').replace(/[-（].*$/, '');
+    if (OBD_DTC_NAME[c]) return OBD_DTC_NAME[c];
+    var m = /^P30(1[1-9]|2[0-4])$/.exec(c); // 20プリウスなど：P3011〜P3024 ＝ ブロック1〜14 の劣化
+    if (m) return '電池ブロック ' + (Number(c.slice(3)) - 10) + ' の劣化';
+    return '';
+  }
   /** 最後の「（記録のはじめ）」からあと（12/21f：つないだまま読み直したとき、前のエラーコード・INF が残らないように） */
   function obdLastRun(log) {
     for (var i = log.length - 1; i >= 0; i--) if (log[i].cmd === '（記録のはじめ）') return log.slice(i);
@@ -2023,7 +2039,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     if (typeof S === 'string') { try { S = JSON.parse(S); } catch (e) { return ''; } }
     if (!S) return '';
     var a = [];
-    a.push(S.dtc && S.dtc.length ? 'エラー ' + S.dtc.join('・') : 'エラーなし');
+    a.push(S.dtc && S.dtc.length ? 'エラー ' + S.dtc.map(function (c) { var nm = obdDtcName(c); return c + (nm ? '（' + nm.replace(/（.*$/, '') + '）' : ''); }).join('・') : 'エラーなし');
     if (S.v) a.push('最低 #' + S.minNo + ' ' + S.vmin.toFixed(2) + 'V・差 ' + S.vdiff.toFixed(2) + 'V');
     if (S.dsoc !== undefined) a.push('ΔSOC ' + S.dsoc + '%');
     if (S.soc !== undefined) a.push('SOC ' + S.soc + '%');
@@ -2032,7 +2048,8 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   /** ② 読んだ値のカード */
   function obdSumHtml(S, live) {
     var h = '<div class="card"><div class="row1"><span class="no">読んだ値' + (S.model ? '（' + esc(S.model) + '）' : '') + '</span><span class="date">' + (live ? '🔄 見続けています' : new Date(S.at).toLocaleTimeString('ja-JP')) + '</span></div>';
-    h += '<div style="margin:4px 0"><b>エラーコード：</b>' + (S.dtc.length ? '<b style="color:#B42318">' + S.dtc.map(esc).join('・') + '</b>' : 'なし') + (S.hvCur !== undefined ? '<span class="meta">（ハイブリッド 今 ' + S.hvCur + '・過去 ' + S.hvHist + '）</span>' : '') + '</div>';
+    if (S.part) h += '<div class="meta" style="color:#B54708">⚠ 途中で切れました。読めたところまでの値です</div>';
+    h += '<div style="margin:4px 0"><b>エラーコード：</b>' + (S.dtc.length ? S.dtc.map(function (c) { var nm = obdDtcName(c); return '<div><b style="color:#B42318">' + esc(c) + '</b>' + (nm ? '　' + esc(nm) : '') + '</div>'; }).join('') : 'なし') + (S.hvCur !== undefined ? '<span class="meta">（ハイブリッド 今 ' + S.hvCur + '・過去 ' + S.hvHist + '）</span>' : '') + '</div>';
     if (S.v) {
       var mn = Math.min.apply(null, S.v), mx = Math.max.apply(null, S.v), lo = mn - 0.2, span = Math.max(0.4, mx - lo);
       h += '<div class="meta">ブロック電圧（V）　差 <b' + (S.vdiff >= 0.3 ? ' style="color:#B42318"' : '') + '>' + S.vdiff.toFixed(2) + ' V</b>・いちばん低い <b>#' + S.minNo + '</b>' + (S.vb ? '・全体 ' + S.vb + ' V' : '') + '</div>';
