@@ -583,7 +583,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-21h';
+  var SCREEN_VERSION = '2026-12-23a';
   window.HV_SCREEN_VERSION = SCREEN_VERSION; // 見張り役へ送るエラーに付ける（12/19i）
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
@@ -1603,6 +1603,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
             evNotifyHtml('ee', ev) +
             '<button class="btn" data-eesave="' + esc(ev.id) + '">直す</button><button class="btn sub" data-eeclose="1">やめる</button></div>';
         }
+        if (ev.kind === '仮押さえ') return tentCardHtml({ id: ev.id, ymd: calData.y + '-' + ('0' + calData.m).slice(-2) + '-' + ('0' + calSel).slice(-2), date: calData.m + '/' + calSel, time: ev.time, end: ev.end, cust: ev.cust, tel: ev.tel, model: ev.model, store: ev.store, area: ev.area, who: ev.who, memo: ev.memo }).replace('<a class="mini" href="#/cal/', '<button type="button" class="mini" data-evedit="' + esc(ev.id) + '">直す</button><button type="button" class="mini" data-evdel="' + esc(ev.id) + '">取り消す</button><a style="display:none" href="#/cal/'); // 12/23a
         return '<div class="card evc' + (ev.private ? ' pv' : '') + '"><div class="row1"><span class="no">' + (ev.private ? '👤 ' : '') + esc(ev.title) + '</span><span class="date">' + esc(evSpan(ev)) + '</span></div>' +
           (ev.who || ev.fixed ? '<div class="meta">' + (ev.who ? '担当：<b>' + esc(ev.who) + '</b>' : '') + (ev.fixed ? '　<b>🔒 ずらせない用事</b>' : '') + (ev.who && !ev.end ? '<br><span style="font-size:11px">※ 終わりの時刻がないので、受けられるかの判定には使われません</span>' : '') + '</div>' : '') +
           '<div class="meta">' + esc([ev.store, ev.area ? ev.area + '方面' : '', ev.memo, ev.private ? '自分だけの予定（ほかの人には見えません）' : '入れた人：' + ev.by].filter(Boolean).join('　')) + '</div>' +
@@ -1890,7 +1891,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       })
       .then(function () { step = '通知を始める'; OBD.nt.addEventListener('characteristicvaluechanged', obdOnData); return OBD.nt.startNotifications(); })
       .then(function () { step = 'はじめの設定（ATZ など）'; OBD.t0 = Date.now(); OBD.log = []; obdLog('（つないだ）', (OBD.dev && OBD.dev.name || '') + ' ' + OBD.svc + '・たずね方 ' + (mode + 1), 0); return obdInit(); })
-      .then(function () { OBD.msg = ''; renderObd(); okToast('つながりました'); })
+      .then(function () { OBD.msg = ''; renderObd(); okToast('つながりました'); obdPlugOn(); })
       .catch(function (e) {
         var et = obdErrText(e), cancel = /cancel/i.test(et) && step.indexOf('一覧') === 0;
         if (step.indexOf('一覧') === 0 && !cancel) OBD.ask++; // 次に押したときは別のたずね方
@@ -1907,6 +1908,54 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       .then(function (r) { if (/UNABLE|NO DATA|ERROR|\?/.test(r)) return obdSend('ATSP0').then(function () { return obdSend('0100', 8000); }); return r; });
   }
   function obdDisconnect() { try { if (OBD.dev && OBD.dev.gatt.connected) OBD.dev.gatt.disconnect(); } catch (e) { /* もう切れている */ } OBD.wr = null; OBD.nt = null; renderObd(); }
+  // ---- 12/23a（桜井さん）：診断機の抜き忘れ。つないで、読むのをやめてから5分たったら、音・ふるえ・上の帯で知らせる（この画面を開いている間）
+  //   サーバーにも「差した」を知らせる（obdPlug）→ 5分ごとの見回りで、その人のスマホに通知（画面を閉じていても）。［抜いた］で止まる
+  var OBDP = { at: 0, last: 0, beepAt: 0, t: null }, OBD_AC = null;
+  function obdAct() { OBDP.last = Date.now(); }
+  function obdAudioInit() { try { if (!OBD_AC) { var AC = window.AudioContext || window.webkitAudioContext; if (AC) OBD_AC = new AC(); } if (OBD_AC && OBD_AC.state === 'suspended') OBD_AC.resume(); } catch (e) { /* 音が出なくても動く */ } }
+  function obdBeep() {
+    try {
+      obdAudioInit(); if (!OBD_AC) return;
+      var t0 = OBD_AC.currentTime;
+      [0, 0.35, 0.7].forEach(function (d) { var o = OBD_AC.createOscillator(), g = OBD_AC.createGain(); o.type = 'square'; o.frequency.value = 1760; g.gain.value = 0.25; o.connect(g); g.connect(OBD_AC.destination); o.start(t0 + d); o.stop(t0 + d + 0.2); });
+    } catch (e) { /* 音が出なくても動く */ }
+  }
+  function obdPlugOn() {
+    if (!OBDP.at) { OBDP.at = Date.now(); call('obdPlug', { on: true, key: OBD.key, no: OBD.no }).catch(function () { /* 通知だけなので止めない */ }); }
+    obdAct();
+    if (!OBDP.t) OBDP.t = setInterval(obdPlugTick, 20000);
+  }
+  function obdPlugOff() {
+    OBDP.at = 0; if (OBDP.t) { clearInterval(OBDP.t); OBDP.t = null; }
+    obdPlugBox(false);
+    call('obdPlug', { on: false }).then(function () { okToast('抜き忘れの知らせを止めました'); }).catch(function (e) { toast(e.message); });
+  }
+  function obdPlugTick() {
+    if (!OBDP.at) return;
+    if (OBD.busy || OBD.watching) { obdAct(); return; }
+    if (Date.now() - OBDP.last < 5 * 60000) return;
+    obdPlugBox(true);
+    if (Date.now() - OBDP.beepAt >= 60000) { OBDP.beepAt = Date.now(); obdBeep(); try { if (navigator.vibrate) navigator.vibrate([400, 200, 400]); } catch (e) { /* ふるえなくても動く */ } }
+  }
+  function obdPlugBox(on) {
+    var b = $('obdPlugBox');
+    if (!on) { if (b && b.parentNode) b.parentNode.removeChild(b); return; }
+    if (b) return;
+    b = document.createElement('div'); b.id = 'obdPlugBox';
+    b.style.cssText = 'position:fixed;left:8px;right:8px;top:8px;z-index:9999;background:#B42318;color:#fff;border-radius:12px;padding:12px;box-shadow:0 4px 16px rgba(0,0,0,.3);font-size:16px';
+    b.innerHTML = '<b>🔌 診断機を車から抜きましたか？</b><div style="font-size:13px;margin:4px 0 8px">差したままだと、補機バッテリーが減ります' + (OBD.no ? '（' + esc(OBD.no) + '）' : '') + '</div>' +
+      '<div style="display:flex;gap:8px"><button type="button" data-obdunplug="1" style="flex:1;padding:10px;border-radius:8px;border:0;font-size:16px;font-weight:700">抜いた</button>' +
+      '<button type="button" data-obdlater="1" style="flex:1;padding:10px;border-radius:8px;border:1px solid #fff;background:transparent;color:#fff;font-size:15px">まだ使う（5分あとに）</button></div>';
+    document.body.appendChild(b);
+  }
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest && e.target.closest('[data-obdunplug],[data-obdlater]');
+    if (!t) return;
+    if (t.hasAttribute('data-obdunplug')) obdPlugOff(); else { obdAct(); obdPlugBox(false); }
+  });
+  /** Bluefy で、この画面を開く（12/23a：アドレスのコピー・貼り付けをしなくてよいように） */
+  function obdBluefyUrl() { return 'bluefy://open?url=' + encodeURIComponent(location.href); }
+  function obdIsIos() { return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
   /** ぜんぶ記録する：決まった問い合わせ → 公開の情報 → ECU ごとに 21 01〜21 FF（反応のない ECU はとばす）→ メーター */
   function obdRunAll() {
     if (OBD.busy) return;
@@ -2106,7 +2155,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     call('obdSave', { key: OBD.key, car: OBD.car, km: OBD.km, when: OBD.when, memo: OBD.memo, adapter: ((OBD.dev && OBD.dev.name) || '') + ' ' + OBD.svc, n: OBD.log.length,
       hit: OBD.log.filter(function (x) { return /^(2[12]|02|1[2389])/.test(x.cmd) && /[0-9A-F]{2}\s?[0-9A-F]{2}/.test(x.res) && !/NO DATA|7F/.test(x.res); }).length, text: obdText(), // 12/21d：02・12・13・18・19 も
       sum: OBD.sum ? JSON.stringify(OBD.sum) : '' })
-      .then(function (r) { OBD.saved = r; OBD.list = null; okToast('保存しました（' + r.id + '）'); renderObd();
+      .then(function (r) { OBD.saved = r; OBD.list = null; OBDALL = null; obdAct(); okToast('保存しました（' + r.id + '）'); renderObd();
         call('obdList', { key: OBD.key }).then(function (d) { OBD.list = d.list || []; if (location.hash.indexOf('#/obd') === 0) renderObd(); }).catch(function () { OBD.list = []; renderObd(); }); }) // 12/21d：保存したら一覧を読み直す（前は開き直すまで「読み込み中」）
       .catch(function (e) { toast(e.message + '（記録はこの端末に残っています。電波のある所でもう一度「保存」）'); })
       .then(function () { loading(false); });
@@ -2129,8 +2178,24 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     }
     setNav('#/list', key ? '#/order/' + encodeURIComponent(key) : '#/list');
     $('title').textContent = '診断（OBD2）' + (OBD.no ? '　' + OBD.no : '');
+    // 12/23a：iPhone の Safari（診断機につなげない）なら、自動で Bluefy に移る（同じ修理で1回だけ。もどってきたときにくり返さない）
+    if (!navigator.bluetooth && obdIsIos() && OBD.autoBf !== (key || '-')) { OBD.autoBf = key || '-'; setTimeout(function () { if (location.hash.indexOf('#/obd') === 0) location.href = obdBluefyUrl(); }, 400); }
     renderObd();
     if (!OBD.list) call('obdList', { key: key }).then(function (d) { OBD.list = d.list || []; if (location.hash.indexOf('#/obd') === 0) renderObd(); }).catch(function () { OBD.list = []; });
+  }
+  /** 12/23a：どの修理の診断か（今日・進行中・これからの修理から選ぶ）。選ばないと「ためし」で残る（あとで紐づけもできる） */
+  function obdPickHtml() {
+    var L = OBD.pick;
+    if (!L) {
+      if (!OBD.pickBusy) { OBD.pickBusy = 1; call('list').then(function (d) { OBD.pick = d; renderObd(); }).catch(function () { OBD.pick = { today: [] }; renderObd(); }); }
+      return '<div class="card"><div class="meta">どの修理の診断か選ぶ一覧を読み込み中…</div></div>';
+    }
+    var seen = {}, items = (L.today || []).concat(L.open || [], L.upcoming || []).filter(function (o) { if (!o || o.kind === 'その他' || seen[o.key]) return false; seen[o.key] = 1; return true; }).slice(0, 20);
+    return '<div class="card" style="border:2px solid #F79009;background:#FFFAEB"><div class="row1"><span class="no">どの修理の診断ですか？</span></div>' +
+      '<div class="meta">選ぶと、その修理の記録として残ります。選ばずに読むと「ためし」になります（あとで「修理に紐づける」もできます）</div>' +
+      (items.length ? items.map(function (o) {
+        return '<button type="button" class="btn sub" data-obdpick="' + esc(o.key) + '" style="text-align:left;margin-top:6px"><b>' + esc(o.no) + '</b>　' + esc(o.date || '') + '　' + esc([o.model, o.name].filter(Boolean).join('・')) + '</button>';
+      }).join('') : '<div class="meta">今日・これからの修理がありません</div>') + '</div>';
   }
   function renderObd() {
     if (location.hash.indexOf('#/obd') !== 0) return;
@@ -2138,9 +2203,11 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       : '<div class="meta" style="margin-bottom:8px">修理に紐づけない診断（ためし）。修理の診断は、修理の画面の「🩺 診断機で読む」から</div>';
     if (!navigator.bluetooth) {
       html += '<div class="warnbox">この画面は <b>Bluefy</b>（App Store の無料のブラウザ）で開いてください。iPhone の Safari では診断機につなげません。<div class="meta" style="margin-top:6px">Bluefy で下のアドレスを開くと、ログインし直しになります（いつものログインIDとパスワード）。ほかの画面は今までどおり Safari・ホーム画面のアイコンで。</div></div>' +
-        '<div class="card"><div class="meta">この画面のアドレス</div><div style="word-break:break-all;font-size:13px;margin:6px 0">' + esc(location.href) + '</div><button class="btn" data-obdurl="1">アドレスをコピー</button></div>';
+        '<button class="btn" data-obdbluefy="1">🔵 Bluefy で開く</button><div class="meta">押すと Bluefy に移ります（「開きますか」と出たら［開く］）。うまく移らないときだけ、下のアドレスをコピーして Bluefy に貼ってください</div>' + // 12/23a
+        '<div class="card"><div class="meta">この画面のアドレス</div><div style="word-break:break-all;font-size:13px;margin:6px 0">' + esc(location.href) + '</div><button class="btn sub" data-obdurl="1">アドレスをコピー</button></div>';
     } else {
       var con = !!OBD.wr;
+      if (!OBD.key) html += obdPickHtml(); // 12/23a
       html += '<div class="card"><div class="row1"><span class="no">1. 診断機につなぐ</span><span class="date">' + (con ? '🟢 つながっている' : '⚪ まだ') + '</span></div>' +
         (con ? '<div class="meta">' + esc((OBD.dev && OBD.dev.name) || '') + '・' + esc(OBD.svc) + '</div><button class="btn sub" data-obddis="1">切る</button>'
           : '<div class="meta">車の OBD の差し込み口に Veepeak を差して、車を READY（エンジンがかかった状態）にしてから押します。一覧から「OBDCheck」「Veepeak」などを選びます。</div><button class="btn" data-obdcon="1">つなぐ</button>') +
@@ -2173,17 +2240,38 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
         return '<div class="card"><div class="row1"><span class="no">' + (x.no && !OBD.key ? esc(x.no) + '・' : '') + esc(x.car) + (x.km ? '・' + esc(x.km) + ' km' : '') + '</span><span class="date">' + esc(x.at) + '</span></div>' +
           '<div class="meta">' + esc(x.when) + (x.memo ? '・' + esc(x.memo) : '') + '・' + esc(x.who) + '・' + x.n + '行（返事 ' + x.hit + '）</div>' +
           (x.sum ? '<div class="meta" style="color:#101828">' + esc(obdSumLine(x.sum)) + '</div>' : '') + // 12/21d
+          (!x.no && !OBD.key ? (OBD.linkOpen === x.id ? '<div style="display:flex;gap:6px;margin-top:6px"><input class="f" id="obdLinkNo" placeholder="修理＃（例 R612）" autocapitalize="characters" style="flex:1;min-width:0;margin:0"><button type="button" class="mini" data-obdlink="' + esc(x.id) + '">紐づける</button></div>'
+            : '<button type="button" class="mini" data-obdlinkopen="' + esc(x.id) + '" style="margin-right:6px">🔗 修理に紐づける</button>') : '') + // 12/23a
           '<button type="button" class="mini" data-obdget="' + esc(x.id) + '">全文をコピー</button></div>';
       }).join(''));
+    html += '<button type="button" class="btn sub" data-obdunplug="1" style="margin-top:14px">🔌 診断機を抜いた（抜き忘れの知らせを止める）</button>'; // 12/23a
     $('main').innerHTML = html;
   }
   document.addEventListener('click', function (e) {
     if (location.hash.indexOf('#/obd') !== 0) return;
     var t = e.target;
     if (t.closest('[data-obdurl]')) { obdCopy(location.href); return; }
-    if (t.closest('[data-obdcon]')) { obdReadForm(); obdConnect(); return; }
-    if (t.closest('[data-obddis]')) { obdDisconnect(); return; }
-    if (t.closest('[data-obdrun]')) { var md = t.closest('[data-obdrun]').getAttribute('data-obdrun'); OBD.ffOnly = md === 'ff'; OBD.nowOnly = md === 'now'; obdRunAll(); return; }
+    if (t.closest('[data-obdcon]')) { obdAudioInit(); obdReadForm(); obdConnect(); return; } // 12/23a：音は押したときに準備（iPhone は押したときでないと鳴らない）
+    if (t.closest('[data-obddis]')) {
+      obdDisconnect();
+      if (OBDP.at) confirmSheet('車から診断機を抜きましたか？\n（差したままだと補機バッテリーが減ります）', '抜いた').then(function (ok) { if (ok) obdPlugOff(); else obdAct(); });
+      return;
+    }
+    if (t.closest('[data-obdbluefy]')) { location.href = obdBluefyUrl(); return; }
+    var pk = t.closest('[data-obdpick]');
+    if (pk) { location.hash = '#/obd/' + encodeURIComponent(pk.getAttribute('data-obdpick')); return; }
+    var lo = t.closest('[data-obdlinkopen]');
+    if (lo) { OBD.linkOpen = lo.getAttribute('data-obdlinkopen'); renderObd(); var li = $('obdLinkNo'); if (li) li.focus(); return; }
+    var lk = t.closest('[data-obdlink]');
+    if (lk) {
+      var lno = ($('obdLinkNo') || {}).value || '';
+      if (!lno.trim()) { toast('修理＃を入れてください（例 R612）'); return; }
+      loading(true);
+      call('obdLink', { id: lk.getAttribute('data-obdlink'), no: lno }).then(function (r) { OBD.linkOpen = ''; OBD.list = null; OBDALL = null; okToast(r.note); openObd(OBD.key); })
+        .catch(function (er) { toast(er.message); }).then(function () { loading(false); });
+      return;
+    }
+    if (t.closest('[data-obdrun]')) { var md = t.closest('[data-obdrun]').getAttribute('data-obdrun'); OBD.ffOnly = md === 'ff'; OBD.nowOnly = md === 'now'; obdAct(); obdRunAll(); return; }
     if (t.closest('[data-obdwatch]')) { obdWatch(); return; }
     if (t.closest('[data-obdstop]')) { OBD.stop = true; toast('止めています（今の1つが終わったら止まります）'); return; }
     if (t.closest('[data-obdsave]')) { obdSave(); return; }
@@ -2269,6 +2357,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     if (!d) return;
     var html = '<a class="btn newbtn" href="#/new">＋ 新しい受注を登録</a>' +
       '<a class="findbar" href="#/find">🔍 過去の修理をさがす<small>名前・電話番号・車のナンバー・修理＃</small></a>';
+    if (d.tent && d.tent.length) html += '<details class="more" open><summary>🟡 仮押さえ ' + d.tent.length + '件（プラン未定・売上に入らない）</summary>' + d.tent.map(tentCardHtml).join('') + '</details>'; // 12/23a
     html += '<div class="tabs">' + TABS.map(function (t) {
       return '<button class="tab' + (listTab === t[0] ? ' on' : '') + '" data-tab="' + t[0] + '">' + t[1] + '<span class="n">' + (d[t[0]] || []).length + '</span></button>';
     }).join('') + '</div>';
@@ -2842,8 +2931,10 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   //   苅田行橋店の来店の修理は、入庫するか「今日は入庫しない」（理由＋いつ入庫するか）を選ぶまで退勤できない
   //   福岡インター店・出張・営業は「修理未完了 ●件」と出すだけ → 次に出勤を押したときに入庫ボタン
   function retDT(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2) + 'T' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
+  // 12/23a（桜井さん：7台もあると1台ずつ理由を入れるのが面倒・直帰も多い）：理由はボタンで選ぶ・まとめて全部
+  var RET_WHY = ['直帰のため', '台数が多く今日は入庫できない', '時間がない', 'ケースが読めない'];
   function retSheet(d) {
-    var out = d.when === '退勤', open = {};
+    var out = d.when === '退勤', open = {}, bk = { why: '', busy: false };
     var tm = new Date(); tm.setDate(tm.getDate() + 1); tm.setHours(9, 0, 0, 0);
     return new Promise(function (resolve) {
       var bg = document.createElement('div');
@@ -2856,13 +2947,22 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
           (x.deferred ? '<div class="meta" style="color:#B54708">今日は入庫しない：' + esc(x.deferred) + ' に入庫する予定</div>' : '') +
           ((must && !x.deferred) || showIn ? '<button type="button" class="btn" data-retin="' + u + '" style="margin-top:6px">入庫する（ケースを読む）</button>' : '') +
           (must && !x.deferred ? (open[x.unitNo] ?
-            '<div style="margin-top:6px"><input class="f" id="rdWhy-' + u + '" placeholder="入庫しない理由（必ず）"><div class="lbl2">いつ入庫するか（日時）</div>' +
+            '<div style="margin-top:6px"><div class="seg wrap">' + RET_WHY.map(function (w) { return '<button type="button" data-retwhy1="' + u + '" data-v="' + esc(w) + '">' + esc(w) + '</button>'; }).join('') + '</div>' +
+            '<input class="f" id="rdWhy-' + u + '" placeholder="入庫しない理由（ボタンで選ぶか、書く）"><div class="lbl2">いつ入庫するか（日時）</div>' +
             '<input class="f" type="datetime-local" id="rdAt-' + u + '" value="' + retDT(tm) + '"><button type="button" class="btn" data-retdefsave="' + u + '">この日時に入庫する（予定に入れる）</button></div>' :
             '<button type="button" class="btn sub" data-retdef="' + u + '" style="margin-top:6px">今日は入庫しない</button>') : '') + '</div>';
       };
       var draw = function () {
         var left = d.block.filter(function (x) { return !x.deferred; }).length;
         var h = '<div class="sheet" style="max-height:85vh;overflow:auto"><p><b>' + (out ? '退勤の前に' : '入庫がまだの電池があります') + '</b></p>';
+        if (out && left >= 1) { // 12/23a：まとめて
+          h += '<div class="card" style="border:2px solid #F79009;background:#FFFAEB"><div class="row1"><span class="no">まとめて「今日は入庫しない」（' + left + '台）</span></div>' +
+            '<div class="meta">理由を選んで押すと、まだの ' + left + '台 を全部、下の日時に入庫する予定にします（予定は1つ・店長への通知も1回）</div>' +
+            '<div class="seg wrap">' + RET_WHY.map(function (w) { return '<button type="button" data-retwhyall="' + esc(w) + '"' + (bk.why === w ? ' class="on"' : '') + '>' + esc(w) + '</button>'; }).join('') + '</div>' +
+            '<input class="f" id="rdWhyAll" placeholder="ほかの理由（書く）" value="' + (RET_WHY.indexOf(bk.why) < 0 ? esc(bk.why) : '') + '">' +
+            '<div class="lbl2">いつ入庫するか（日時）</div><input class="f" type="datetime-local" id="rdAtAll" value="' + retDT(tm) + '">' +
+            '<button type="button" class="btn" data-retall="1"' + (bk.busy ? ' disabled' : '') + '>' + (bk.busy ? '入れています…' : 'この理由で ' + left + '台 とも入庫しない') + '</button></div>';
+        }
         if (d.block.length) h += '<div class="lbl2">外した電池の入庫（苅田行橋店）</div>' + (out ? '<div class="meta">入庫するか、「今日は入庫しない」で理由といつ入庫するかを入れると退勤できます</div>' : '') + d.block.map(function (x) { return line(x, out, !out); }).join('');
         if (d.later.length) h += '<div class="lbl2">' + (out ? '修理未完了（戻りの入庫） ' + d.later.length + '件' : '入庫がまだのもの ' + d.later.length + '件') + '</div>' +
           (out ? '<div class="meta">次に出勤を押したときに、入庫ボタンが出ます</div>' : '') + d.later.map(function (x) { return line(x, false, !out); }).join('');
@@ -2873,10 +2973,24 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
         bg.innerHTML = h;
       };
       bg.addEventListener('click', function (e) {
-        var t = e.target.closest('[data-retin],[data-retdef],[data-retdefsave],[data-retord],[data-retgo],[data-retno]');
+        var t = e.target.closest('[data-retin],[data-retdef],[data-retdefsave],[data-retord],[data-retgo],[data-retno],[data-retwhy1],[data-retwhyall],[data-retall]');
         if (!t) { if (e.target === bg) close(false); return; }
         if (t.hasAttribute('data-retin')) { var un = t.getAttribute('data-retin'); close(false); retOpen(un, out ? function () { ktPunch('退勤'); } : function () { location.hash = '#/'; }); return; }
         if (t.hasAttribute('data-retdef')) { open[t.getAttribute('data-retdef')] = true; draw(); return; }
+        if (t.hasAttribute('data-retwhy1')) { var wi = $('rdWhy-' + t.getAttribute('data-retwhy1')); if (wi) wi.value = t.getAttribute('data-v'); return; } // 12/23a
+        if (t.hasAttribute('data-retwhyall')) { var ao = ($('rdAtAll') || {}).value; bk.why = t.getAttribute('data-retwhyall'); draw(); if (ao && $('rdAtAll')) $('rdAtAll').value = ao; return; }
+        if (t.hasAttribute('data-retall')) {
+          var wy = String(($('rdWhyAll') || {}).value || '').trim() || bk.why, at2 = ($('rdAtAll') || {}).value || '';
+          if (!wy) { toast('理由を選んでください'); return; }
+          if (!at2) { toast('いつ入庫するか（日時）を入れてください'); return; }
+          var us = d.block.filter(function (x) { return !x.deferred; }).map(function (x) { return x.unitNo; });
+          bk.busy = true; bk.why = wy; draw();
+          call('retDeferMany', { units: us, reason: wy, at: at2 }).then(function (r) {
+            d.block.forEach(function (x) { if (r.units.indexOf(x.unitNo) >= 0 || (r.skip || []).indexOf(x.unitNo) >= 0) x.deferred = r.at; });
+            okToast(r.note);
+          }).catch(function (er) { toast(er.message); }).then(function () { bk.busy = false; draw(); });
+          return;
+        }
         if (t.hasAttribute('data-retdefsave')) {
           var u = t.getAttribute('data-retdefsave'), why = ($('rdWhy-' + u) || {}).value || '', at = ($('rdAt-' + u) || {}).value || '';
           if (!why.trim()) { toast('入庫しない理由を入れてください'); return; }
@@ -4632,7 +4746,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       (d.phone || d.phoneCol ? '<div class="meta">電話番号：' + (d.phone ? telLink(d.phone, true) : '<b>未入力</b>') + (d.phoneCol ? ' <button type="button" class="mini" data-telfix="1">' + (d.phone ? '直す' : '入れる') + '</button>' : '') + '</div>' : '') +
       (d.plate ? '<div class="meta">車のナンバー：<b>' + esc(d.plate) + '</b></div>' : '') +
       (d.area && d.area.trip ? '<div class="meta">📍 出張の方面：<b>' + esc(d.area.area ? d.area.area + '方面' : 'まだ分かりません') + '</b>' + (d.area.auto ? '（住所から）' : d.area.set ? '（手で入れた）' : '') + ' <button type="button" class="mini" data-rearea="1">' + (d.area.area ? '変える' : '入れる') + '</button></div>' : '') + // 12/21a
-      (d.kind !== 'その他' ? '<div class="meta">🩺 <a href="#/obd/' + encodeURIComponent(d.key) + '">診断機で読む（OBD2）</a></div>' : '') + // 12/19f
+      (d.kind !== 'その他' ? '<div class="meta">🩺 <a href="#/obd/' + encodeURIComponent(d.key) + '">診断機で読む（OBD2）</a></div><div id="oObdBox"></div>' : '') + // 12/19f・12/23a：この修理の診断の記録
       (d.memo ? '<div class="memobox">📝 ' + esc(d.memo).replace(/\n/g, '<br>') + ' <button type="button" class="mini" data-memoadd="1">メモを足す</button></div>' : '<div class="meta">📝 メモ <button type="button" class="mini" data-memoadd="1">メモを足す</button></div>') +
       bizSignHtml(d) + obOrderHtml(d) +
       (d.trip && !d.rerepair && d.kind !== 'その他' ? '<div class="meta">出張費：<b>' + (d.tripFee ? '¥' + Number(d.tripFee).toLocaleString() : 'まだ入っていません') + '</b>' +
@@ -4689,6 +4803,24 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       '<button class="btn sub" data-jobhide="1">この受注をアプリに出さない</button>';
     $('main').innerHTML = html;
     if (scroll && firstOpen) { var el = $('it-' + firstOpen); if (el) el.scrollIntoView({ block: 'center' }); }
+    if (d.kind !== 'その他') obdOrderFill(d.key); // 12/23a
+  }
+  // ---- 12/23a（桜井さん）：修理ごとに診断の記録を見る。最近の診断（300件）を10分に1回だけ読んで、修理キーで分ける ----
+  var OBDALL = null, OBDALL_BUSY = false;
+  function obdOrderFill(key) {
+    var put = function () {
+      var b = $('oObdBox'); if (!b || !OBDALL) return;
+      var L = OBDALL.list.filter(function (x) { return x.key === key; });
+      b.innerHTML = L.length ? '<div class="card" style="margin:6px 0"><div class="row1"><span class="no">🩺 この修理の診断 ' + L.length + '件</span><a class="date" href="#/obd/' + encodeURIComponent(key) + '">くわしく</a></div>' +
+        L.slice(0, 5).map(function (x) { return '<div class="meta" style="margin-top:4px"><b>' + esc(x.at) + '</b>　' + esc(x.who) + '　' + esc(x.when) + (x.sum ? '<br><span style="color:#101828">' + esc(obdSumLine(x.sum)) + '</span>' : '') + '</div>'; }).join('') + '</div>' : '';
+    };
+    if (OBDALL && Date.now() - OBDALL.at < 10 * 60000) { put(); return; }
+    if (OBDALL_BUSY) return;
+    OBDALL_BUSY = true;
+    call('obdList', { all: true }).then(function (r) {
+      OBDALL = { at: Date.now(), list: r.list || [] };
+      put();
+    }).catch(function () { /* 出せなくても修理の画面は動く */ }).then(function () { OBDALL_BUSY = false; });
   }
   // ---- 再修理：前回の組み合わせ（11/21〜） ----
   var rePrevData = null, rePrevOpen = false;
@@ -9422,7 +9554,8 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     $('title').textContent = '新しい受注の登録';
     nResult = null;
     nfReset();
-    draftState('new'); // 入れかけの受注を戻す（12/07b〜）
+    if (NEW_PRE) { nf.store = NEW_PRE.store || ''; nf.staff = NEW_PRE.who ? String(NEW_PRE.who).split(/[・,、]/).filter(Boolean) : []; nf.holdId = NEW_PRE.id || ''; } // 12/23a
+    else draftState('new'); // 入れかけの受注を戻す（12/07b〜）
     loading(true);
     call('newForm').then(function (d) { nForm = d; renderNew(); }).catch(function (e) { toast(e.message); }).then(function () { loading(false); });
     if (!nRank) nRankLoad();
@@ -9569,8 +9702,15 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       '<label class="f" for="nRef">紹介</label><input class="f" id="nRef" autocomplete="off"></details>';
     html += '<label class="f" for="nNote">備考</label><textarea class="f" id="nNote" rows="2"></textarea>';
     html += '<button type="button" class="btn" id="nSave">登録する</button>';
+    html += (nf.holdId ? '<div class="note" style="border-color:#F79009">🟡 仮押さえから入れています。登録すると、その仮押さえは取り消します</div>' :
+      '<button type="button" class="btn sub" id="nTent" style="margin-top:8px">🟡 仮押さえで入れる（日程だけ）</button><div class="note">プランや金額が決まっていないときに、日にち・時刻・担当だけ押さえます。受注シート・売上には入りません。予定と修理タブの上に出て、その時間は受けられるかの判定でふさがります。必要なのは 名前・日付・開始時刻・担当・店舗</div>'); // 12/23a
     html += '<div class="note">受注シートの、その種類の欄の一番下に1行足します（修理＝R、単体販売＝T、その他＝A）。再修理（S）は受注シートの「再修理」シートに残します。</div>';
     $('main').innerHTML = html;
+    if (NEW_PRE) { // 12/23a：仮押さえから受注にする → 入っていた分を入れる
+      var P0 = NEW_PRE; NEW_PRE = null;
+      [['nName', P0.cust], ['nTel', P0.tel], ['nModel', P0.model], ['nDate', P0.ymd], ['nTime', P0.time], ['nNote', P0.memo]].forEach(function (a) { var el = $(a[0]); if (el && a[1]) el.value = a[1]; });
+      setTimeout(function () { toast('仮押さえの内容を入れました。プランと金額を入れて登録してください'); }, 300);
+    }
     $('nTel').addEventListener('input', function () { clearTimeout(nLookT); nLookT = setTimeout(nLookup, 700); nTelCheck(false); });
     $('nTel').addEventListener('blur', function () { nTelCheck(true); });
     $('nName').addEventListener('blur', function () { if (nVal('nName')) nTelCheck(true); }); // お名前を入れたのに電話番号がなければ知らせる
@@ -10310,6 +10450,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       reReason: nf.kind === '再修理' && $('nReReason') ? $('nReReason').value : '',
       staff: (nf.staff || []).join('・'),
       vs: nf.kind === '単体販売' ? nf.vs : '',
+      holdId: nf.holdId || '', // 12/23a：仮押さえから受注にする（登録したら、その仮押さえを取消に）
     };
   }
   /** 電話番号の確認（11/26e〜）：空・桁がおかしいときは入力欄の下に赤で出す。show＝空のときも出す */
@@ -10328,6 +10469,33 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     box.innerHTML = on ? '<div class="advice" style="margin:4px 0 0;border-color:#B42318;color:#B42318;font-weight:700">⚠ ' + esc(pr) + '</div>' : '';
     el.style.borderColor = on ? '#B42318' : '';
     el.style.background = on ? '#FEF3F2' : '';
+  }
+  // ---- 12/23a（桜井さん）：仮押さえ。予定（種類＝仮押さえ）として入れる。受注シートには書かない ----
+  var NEW_PRE = null;
+  function nTentSave() {
+    var f = nCollect();
+    if (!f.name) { toast('お名前（会社名）を入れてください'); $('nName').focus(); return; }
+    if (f.hold || !f.date) { toast('仮押さえは、日付を入れてください'); return; }
+    if (!f.time) { toast('仮押さえは、開始時刻を入れてください（その時間をふさぎます）'); $('nTime').focus(); return; }
+    if (!(nf.staff || []).length) { toast('仮押さえは、修理担当を選んでください（その人のその時間をふさぎます）'); return; }
+    if (!f.store) { toast('店舗を選んでください'); return; }
+    var b = $('nTent'); if (b) b.disabled = true;
+    loading(true);
+    call('eventAdd', { kind: '仮押さえ', date: f.date, time: f.time, store: f.store, addr: f.address, who: nf.staff, cust: f.name, tel: f.phone, model: f.model,
+      memo: [f.note, f.address ? '住所：' + f.address : ''].filter(Boolean).join('／') })
+      .then(function () { listCache = null; okToast('仮押さえを入れました（' + f.date.slice(5).replace('-', '/') + ' ' + f.time + '）'); location.hash = '#/list'; })
+      .catch(function (e) { toast(e.message); }).then(function () { loading(false); var b2 = $('nTent'); if (b2) b2.disabled = false; });
+  }
+  /** 仮押さえ → 新しい受注の画面に入れて開く。x：{ id, ymd, time, cust, tel, model, store, who, memo } */
+  function tentToNew(x) { NEW_PRE = x; if (location.hash === '#/new') openNew(); else location.hash = '#/new'; }
+  var TENTS = {};
+  document.addEventListener('click', function (e) { var t = e.target.closest && e.target.closest('[data-tentnew]'); if (t && TENTS[t.getAttribute('data-tentnew')]) { e.preventDefault(); tentToNew(TENTS[t.getAttribute('data-tentnew')]); } });
+  function tentCardHtml(x) {
+    TENTS[x.id] = x;
+    return '<div class="card" style="border:2px dashed #F79009;background:#FFFAEB"><div class="row1"><span class="no">🟡 仮押さえ　' + esc(x.cust || '（お客様未定）') + '</span><span class="date">' + esc(x.date) + ' ' + esc(x.time) + (x.end ? '〜' + esc(x.end) : '') + '</span></div>' +
+      '<div class="meta">' + esc([x.model, x.store, x.area ? x.area + '方面' : '', x.who ? '担当 ' + x.who : ''].filter(Boolean).join('・')) + (x.tel ? '　' + telLink(x.tel) : '') + '</div>' +
+      (x.memo ? '<div class="meta">' + esc(x.memo) + '</div>' : '') +
+      '<div style="margin-top:6px;display:flex;gap:6px"><button type="button" class="mini" data-tentnew="' + esc(x.id) + '">受注にする</button><a class="mini" href="#/cal/' + esc(x.ymd.slice(0, 7)) + '" style="text-decoration:none">予定で見る・直す・取り消す</a></div></div>';
   }
   function nSave(force) {
     var f = nCollect();
@@ -10404,6 +10572,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     if ((t = e.target.closest('[data-ntrip]'))) { $('nTrip').value = t.getAttribute('data-ntrip'); nf.tripAuto = Number(t.getAttribute('data-ntrip')); nTripRefresh(); return; }
     if ((t = e.target.closest('#nTripGo'))) { nTripCalc(true); return; }
     if ((t = e.target.closest('#nSave'))) { nSave(false); return; }
+    if ((t = e.target.closest('#nTent'))) { nTentSave(); return; } // 12/23a
     if ((t = e.target.closest('[data-nagain]'))) { nResult = null; openNew(); return; }
   });
 
