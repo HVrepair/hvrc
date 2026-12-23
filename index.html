@@ -583,7 +583,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-23a';
+  var SCREEN_VERSION = '2026-12-23c';
   window.HV_SCREEN_VERSION = SCREEN_VERSION; // 見張り役へ送るエラーに付ける（12/19i）
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
@@ -844,6 +844,11 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     });
   }
   function callRaw0(action, payload) {
+    // 12/23c：電話メモ（通話録音）は Cloudflare（Worker）にだけある道。Apps Script には送らない
+    if (/^call(List|View|Done)$/.test(action)) {
+      if (IN_GAS || !FAST.url || !token) return Promise.reject(new Error('電話メモは、Cloudflare につながっているときだけ見られます'));
+      return fastCall(action, payload);
+    }
     if (FRESH && /^(list|cal|mypage|jobHidden|reReasons|stats|profit)$/.test(action)) { payload = Object.assign({}, payload || {}, { fresh: true }); FRESH = false; }
     // 押す操作には番号を付ける（12/02h〜）：Cloudflare と Apps Script の両方に届いても、1回だけ行う
     // 12/03b〜：Cloudflare で受ける「押す操作」（見るだけの操作でないもの）にも付ける
@@ -1322,6 +1327,8 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     else if (h === '#/inv/dtest') openDtest(); // 放電テストの結果（11/27k〜）
     else if (h.indexOf('#/inv/lot/') === 0) openCntUnit(decodeURIComponent(h.slice(10)));
     else if (h === '#/new') openNew();
+    else if (h === '#/calls' || h.indexOf('#/calls/') === 0) openCalls(h.split('/')[2] || '未処理'); // 12/23c：電話メモ
+    else if (h.indexOf('#/call/') === 0) openCallView(decodeURIComponent(h.slice(7)));
     else if (h === '#/hidden') openHidden();
     else if (h === '#/leave' || h.indexOf('#/leave/') === 0) leaveToKt(h.split('/')[2] || ''); // 11/24c〜 勤怠・休みにまとめた
     else if (h === '#/stats') openStats();
@@ -2357,6 +2364,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     if (!d) return;
     var html = '<a class="btn newbtn" href="#/new">＋ 新しい受注を登録</a>' +
       '<a class="findbar" href="#/find">🔍 過去の修理をさがす<small>名前・電話番号・車のナンバー・修理＃</small></a>';
+    html += '<div id="callBadge"></div>'; setTimeout(callBadgeFill, 0); // 12/23c
     if (d.tent && d.tent.length) html += '<details class="more" open><summary>🟡 仮押さえ ' + d.tent.length + '件（プラン未定・売上に入らない）</summary>' + d.tent.map(tentCardHtml).join('') + '</details>'; // 12/23a
     html += '<div class="tabs">' + TABS.map(function (t) {
       return '<button class="tab' + (listTab === t[0] ? ' on' : '') + '" data-tab="' + t[0] + '">' + t[1] + '<span class="n">' + (d[t[0]] || []).length + '</span></button>';
@@ -9554,7 +9562,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     $('title').textContent = '新しい受注の登録';
     nResult = null;
     nfReset();
-    if (NEW_PRE) { nf.store = NEW_PRE.store || ''; nf.staff = NEW_PRE.who ? String(NEW_PRE.who).split(/[・,、]/).filter(Boolean) : []; nf.holdId = NEW_PRE.id || ''; } // 12/23a
+    if (NEW_PRE) { nf.store = NEW_PRE.store || ''; nf.staff = NEW_PRE.who ? String(NEW_PRE.who).split(/[・,、]/).filter(Boolean) : []; nf.holdId = NEW_PRE.id || ''; nf.callId = NEW_PRE.callId || ''; if (NEW_PRE.grade) nf.grade = NEW_PRE.grade; } // 12/23a・12/23c：電話メモから
     else draftState('new'); // 入れかけの受注を戻す（12/07b〜）
     loading(true);
     call('newForm').then(function (d) { nForm = d; renderNew(); }).catch(function (e) { toast(e.message); }).then(function () { loading(false); });
@@ -9592,6 +9600,10 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       if (r && r.dup) { x.st = 'dup'; x.dup = r.dup; return; }
       x.st = 'ok'; x.r = r; x.doneAt = Date.now(); listCache = null;
       okToast(r.no + ' で登録しました（' + x.name + '）');
+      if (x.f && x.f.callId) { // 12/23c：電話メモを済みに。AI の案と実際の内容のちがいを見るため、登録した項目も返す
+        call('callDone', { id: x.f.callId, action: '受注に登録', order_key: r.key, fixed: { kind: x.kind, name: x.f.name, phone: x.f.phone, date: x.f.date, time: x.f.time, store: x.f.store, model: x.f.model, grade: x.f.grade } })
+          .then(function () { CALLS.at = 0; }).catch(function () { toast('電話メモを済みにできませんでした。電話メモの画面で［済みにする］を押してください'); });
+      }
       call('newForm').then(function (d) { nForm = d; var el = $('nNext'); if (el && nf) { var k = nKind(); el.innerHTML = '登録すると <b>' + esc(d.next[k.prefix] || (k.prefix + '?')) + '</b> になります（目安）'; } }).catch(function () { /* 目安なのでなくてよい */ });
     }).catch(function (e) {
       var m = String(e && e.message || e);
@@ -9702,7 +9714,8 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       '<label class="f" for="nRef">紹介</label><input class="f" id="nRef" autocomplete="off"></details>';
     html += '<label class="f" for="nNote">備考</label><textarea class="f" id="nNote" rows="2"></textarea>';
     html += '<button type="button" class="btn" id="nSave">登録する</button>';
-    html += (nf.holdId ? '<div class="note" style="border-color:#F79009">🟡 仮押さえから入れています。登録すると、その仮押さえは取り消します</div>' :
+    html += (nf.callId ? '<div class="note" style="border-color:#F79009">📞 電話メモから入れています（AI が聞き取った内容です。必ず確かめてから登録してください）' + (nf.holdId ? '。登録すると、自動で入れた仮押さえは取り消します' : '') + '</div>' : '') +
+      (nf.holdId ? (nf.callId ? '' : '<div class="note" style="border-color:#F79009">🟡 仮押さえから入れています。登録すると、その仮押さえは取り消します</div>') :
       '<button type="button" class="btn sub" id="nTent" style="margin-top:8px">🟡 仮押さえで入れる（日程だけ）</button><div class="note">プランや金額が決まっていないときに、日にち・時刻・担当だけ押さえます。受注シート・売上には入りません。予定と修理タブの上に出て、その時間は受けられるかの判定でふさがります。必要なのは 名前・日付・開始時刻・担当・店舗</div>'); // 12/23a
     html += '<div class="note">受注シートの、その種類の欄の一番下に1行足します（修理＝R、単体販売＝T、その他＝A）。再修理（S）は受注シートの「再修理」シートに残します。</div>';
     $('main').innerHTML = html;
@@ -10451,6 +10464,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       staff: (nf.staff || []).join('・'),
       vs: nf.kind === '単体販売' ? nf.vs : '',
       holdId: nf.holdId || '', // 12/23a：仮押さえから受注にする（登録したら、その仮押さえを取消に）
+      callId: nf.callId || '', // 12/23c：電話メモから（登録が通ったら電話メモを済みに）
     };
   }
   /** 電話番号の確認（11/26e〜）：空・桁がおかしいときは入力欄の下に赤で出す。show＝空のときも出す */
@@ -10470,6 +10484,72 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     el.style.borderColor = on ? '#B42318' : '';
     el.style.background = on ? '#FEF3F2' : '';
   }
+  // ---- 12/23c（桜井さん）：電話メモ（通話録音 → 文字起こし → AI の抜き出し。Cloudflare の callList・callView・callDone） ----
+  //   新規受注の電話で日時が決まったものは、サーバーが自動で仮押さえを入れている（電話メモ.gs）。［受注に登録］で新しい受注の画面に入れる
+  var CALLS = { at: 0, d: null, busy: false };
+  var CALL_FIELDS = [['kind', '種類'], ['phone', '電話番号'], ['name', 'お名前'], ['repair_date', '修理日'], ['repair_time', '時刻'], ['date_note', '日付の根拠'], ['store', '店舗'], ['model', '車種型式'], ['grade', 'グレード'], ['mileage', '走行距離']];
+  function callWhen(x) { var t = x.started_at || x.ended_at || x.created_at || ''; var m = /(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(String(t)); return m ? Number(m[2]) + '/' + Number(m[3]) + ' ' + m[4] + ':' + m[5] : String(t).slice(0, 16); }
+  function callBadgeFill() {
+    var b = $('callBadge'); if (!b || IN_GAS || !FAST.url) return;
+    var put = function () { var c = (CALLS.d && CALLS.d.counts) || {}, n = Number(c['未処理'] || 0), f = Number(c['失敗'] || 0); var bb = $('callBadge'); if (!bb) return;
+      bb.innerHTML = '<a class="findbar" href="#/calls" style="' + (n ? 'border-color:#F79009;background:#FFFAEB' : '') + '">📞 電話メモ　未処理 <b>' + n + '</b>件' + (f ? '・失敗 ' + f + '件' : '') + '<small>録音から AI が受注の項目を抜き出したもの</small></a>'; };
+    if (CALLS.d && Date.now() - CALLS.at < 60000) { put(); return; }
+    if (CALLS.busy) return; CALLS.busy = true;
+    call('callList', { status: '未処理' }).then(function (d) { CALLS.d = d; CALLS.at = Date.now(); put(); }).catch(function () { /* 出せなくても一覧は動く */ }).then(function () { CALLS.busy = false; });
+  }
+  function openCalls(st) {
+    setNav('#/list', '#/list'); $('title').textContent = '📞 電話メモ';
+    loading(true);
+    call('callList', { status: st }).then(function (d) {
+      if (st === '未処理') { CALLS.d = d; CALLS.at = Date.now(); }
+      var c = d.counts || {}, L = d.list || d.items || [];
+      var html = '<div class="seg wrap">' + ['未処理', '処理中', '済み', '失敗', '対象外'].map(function (k) { return '<a class="' + (k === st ? 'on' : '') + '" href="#/calls/' + encodeURIComponent(k) + '" style="text-decoration:none;padding:6px 10px">' + k + (c[k] !== undefined ? ' ' + c[k] : '') + '</a>'; }).join('') + '</div>';
+      html += L.length ? L.map(function (x) {
+        var nw = /新規/.test(String(x.purpose || x.kind || ''));
+        return '<a class="card" href="#/call/' + encodeURIComponent(x.id) + '" style="display:block;text-decoration:none;color:inherit' + (nw ? ';border-left:4px solid #F79009' : '') + '"><div class="row1"><span class="no">' + esc(x.purpose || '（用件不明）') + '</span><span class="date">' + esc(callWhen(x)) + (x.seconds ? '・' + Math.round(x.seconds / 60) + '分' : '') + '</span></div>' +
+          '<div class="meta">' + esc([x.name ? x.name + '様' : '', x.model, x.repair_date ? '修理日 ' + x.repair_date + (x.repair_time ? ' ' + x.repair_time : '') : ''].filter(Boolean).join('・')) + (x.tent_id ? '　🟡 仮押さえ済み' : '') + '</div>' +
+          (x.summary ? '<div class="meta" style="color:#101828">' + esc(String(x.summary).slice(0, 80)) + '</div>' : '') + (x.status === '失敗' ? '<div class="meta" style="color:#B42318">録音は保存済み。聞いて手で受けてください</div>' : '') + '</a>';
+      }).join('') : '<div class="empty">ありません</div>';
+      $('main').innerHTML = html;
+    }).catch(function (e) { $('main').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }).then(function () { loading(false); });
+  }
+  function openCallView(id) {
+    setNav('#/calls', '#/calls'); $('title').textContent = '📞 電話メモ';
+    loading(true);
+    call('callView', { id: id }).then(function (x) {
+      var unclear = []; try { unclear = Array.isArray(x.unclear) ? x.unclear : JSON.parse(x.unclear || '[]'); } catch (e) { unclear = []; }
+      var cands = []; try { cands = Array.isArray(x.candidates) ? x.candidates : JSON.parse(x.candidates || '[]'); } catch (e) { cands = []; }
+      var red = function (k, lbl) { return unclear.some(function (u) { return String(u).indexOf(lbl) >= 0 || String(u).indexOf(k) >= 0; }); };
+      var html = '<div class="card"><div class="row1"><span class="no">' + esc(x.purpose || '（用件不明）') + '</span><span class="date">' + esc(callWhen(x)) + (x.seconds ? '・' + Math.round(x.seconds / 60) + '分' : '') + '</span></div>' +
+        (x.summary ? '<div style="margin:6px 0">' + esc(x.summary) + '</div>' : '') +
+        CALL_FIELDS.filter(function (f) { return x[f[0]] !== undefined && x[f[0]] !== null && x[f[0]] !== ''; }).map(function (f) { return '<div class="meta"' + (red(f[0], f[1]) ? ' style="color:#B42318;font-weight:700"' : '') + '>' + f[1] + '：' + esc(x[f[0]]) + '</div>'; }).join('') +
+        (unclear.length ? '<div class="meta" style="color:#B42318;margin-top:6px">要確認：' + esc(unclear.join('／')) + '</div>' : '') +
+        (x.tent_id ? '<div class="note" style="border-color:#F79009">🟡 仮押さえを自動で入れています（受注にすると取り消します）</div>' : '') + '</div>';
+      if (cands.length) html += '<div class="card"><div class="row1"><span class="no">前の受注の候補（この方ですか？）</span></div>' + cands.map(function (c) { return '<div class="meta"><a href="#/order/' + encodeURIComponent(String(c.key || '').replace('年度', '')) + '">' + esc([c.key, c.date, c.name, c.model].filter(Boolean).join('　')) + '</a>' + (c.future ? '　（これからの修理）' : '') + '</div>'; }).join('') + '</div>';
+      if (x.audio_url) html += '<div class="card"><audio controls preload="none" src="' + esc(/^https?:/.test(x.audio_url) ? x.audio_url : FAST.url + x.audio_url) + '" style="width:100%"></audio><div class="meta">10分たつと聞けなくなります（開き直すと聞けます）</div></div>';
+      if (x.transcript) html += '<details class="more"><summary>文字起こしの全文</summary><div style="white-space:pre-wrap;font-size:14px">' + esc(x.transcript) + '</div></details>';
+      if (x.status !== '済み') {
+        html += '<button type="button" class="btn" data-callnew="1">受注に登録（項目を入れた画面を開く）</button>';
+        html += '<button type="button" class="btn sub" data-calldone="1" style="margin-top:8px">済みにする（受注にしない）</button>';
+      } else html += '<div class="note">済み' + (x.done_by ? '（' + esc(x.done_by) + '）' : '') + (x.order_key ? '　' + esc(x.order_key) : '') + '</div>';
+      $('main').innerHTML = html;
+      CALLS.cur = x;
+    }).catch(function (e) { $('main').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }).then(function () { loading(false); });
+  }
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest && e.target.closest('[data-callnew],[data-calldone]');
+    if (!t || location.hash.indexOf('#/call/') !== 0 || !CALLS.cur) return;
+    var x = CALLS.cur;
+    if (t.hasAttribute('data-callnew')) {
+      var ymd = /^\d{4}-\d{1,2}-\d{1,2}$/.test(String(x.repair_date || '')) ? String(x.repair_date).split('-').map(function (v, i) { return i ? ('0' + v).slice(-2) : v; }).join('-') : '';
+      tentToNew({ id: x.tent_id || '', callId: String(x.id), grade: /^(半年保証|スタンダード|プレミア|新品|保証なし)$/.test(String(x.grade || '')) ? x.grade : '', cust: x.name || '', tel: x.phone || '', model: x.model || '', ymd: ymd, time: x.repair_time || '', store: x.store || '', who: '', memo: x.summary ? '電話：' + x.summary : '' });
+      return;
+    }
+    confirmSheet('この電話メモを済みにしますか？（受注にはしません）', '済みにする').then(function (ok) {
+      if (!ok) return;
+      call('callDone', { id: x.id, action: '済み' }).then(function () { CALLS.at = 0; okToast('済みにしました'); location.hash = '#/calls'; }).catch(function (er) { toast(er.message); });
+    });
+  });
   // ---- 12/23a（桜井さん）：仮押さえ。予定（種類＝仮押さえ）として入れる。受注シートには書かない ----
   var NEW_PRE = null;
   function nTentSave() {
