@@ -583,7 +583,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-23c';
+  var SCREEN_VERSION = '2026-12-24b';
   window.HV_SCREEN_VERSION = SCREEN_VERSION; // 見張り役へ送るエラーに付ける（12/19i）
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
@@ -1117,7 +1117,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     loading(true);
     return call('cntRelease', { key: key, mode: mode, noPf: true }).then(function (d) {
       loading(false);
-      if (cntData && cntData.key === key) { cntData = d; cRowsInit(); }
+      if (cntData && cntData.key === key) { cntData = d; cRowsInit(true); }
       invData = null; listCache = null;
       okToast((d.notes || []).join('／'));
       return fetchOrder(key).then(function (o) { if (current && current.key === key) { current = o; renderOrder(false); } });
@@ -1520,7 +1520,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     if (d.todos) h += tdOfDay(d, day).map(function (x) { return '<div class="clrow" style="cursor:default"><span class="t">' + esc(x.time || '') + '</span><span class="sb" style="background:' + (x.late ? '#B42318' : '#E08A00') + (x.done ? ';opacity:.4' : '') + '"></span><span' + (x.done ? ' style="text-decoration:line-through;color:#98A2B3"' : '') + '>✅ ' + esc(x.title) + '<small class="meta">　担当：' + esc(x.whoNames) + '</small></span></div>'; }).join('');
     h += evs.map(function (ev) { return '<div class="clrow" style="cursor:default"><span class="t">' + esc(ev.time || '') + '</span><span class="sb" style="background:' + (ev.private ? '#667085' : '#6B4FA0') + '"></span><span>' + (ev.private ? '👤 ' : '') + (ev.fixed ? '🔒 ' : '') + esc(ev.title) + (ev.end ? '<small class="meta">〜' + esc(ev.end) + '</small>' : '') + staffTags(ev.who) + (ev.store ? '<small class="meta">　' + esc(ev.store) + '</small>' : '') + (ev.area ? '<small class="meta">　' + esc(ev.area) + '方面</small>' : '') + '</span></div>'; }).join('');
     h += list.map(function (o) {
-      return '<div class="clrow" data-key="' + esc(o.key) + '"><span class="t">' + esc(o.time || '―') + '</span><span class="sb" style="background:' + calColor(o) + (o.pct >= 100 ? ';opacity:.4' : '') + '"></span><span><b>' + esc(o.no) + '</b>' + staffTags(o.staff) + ' ' + esc(o.name) + '<small class="meta">　' + esc([o.model, o.store, o.kubun].filter(Boolean).join('・')) + (o.area ? '・📍' + esc(o.area) + '方面' : '') + (o.pct >= 100 ? '・完了' : '') + '</small></span></div>';
+      return '<div class="clrow" data-key="' + esc(o.key) + '"><span class="t">' + esc(o.time || '―') + '</span><span class="sb" style="background:' + calColor(o) + (o.pct >= 100 ? ';opacity:.4' : '') + '"></span><span><b>' + esc(o.no) + '</b>' + staffTags(o.staff) + ' ' + esc(o.name) + '<small class="meta">　' + esc([o.model, o.store, o.kubun].filter(Boolean).join('・')) + (o.area ? '・📍' + esc(o.area) + '方面' : '') + (o.pct >= 100 ? '・完了' : '') + '</small>' + (o.pct < 100 && (o.nochg || o.bus) ? ' <small style="color:#B54708;font-weight:700">' + [o.nochg ? '未充電' : '', o.bus ? 'バスバー未交換' : ''].filter(Boolean).join('・') + '</small>' : '') + '</span></div>';
     }).join('');
     return h;
   }
@@ -1634,8 +1634,9 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
         return '<div class="card tap" data-key="' + esc(o.key) + '" style="' + staffFrame(o.staff) + '">' +
           '<div class="row1"><span class="no"><span class="sbar" style="background:' + calColor(o) + '"></span>' + esc(o.no) + staffTags(o.staff) + '</span><span class="date">' + esc(o.time) + '</span></div>' +
           '<div class="name">' + esc(o.name) + telLink(o.tel) + '</div>' +
-          '<div class="meta">' + esc([o.model, o.grade, o.store, o.kubun].filter(Boolean).join('・')) + '</div>' +
-          '<div class="chips"><span class="chip kind">' + esc(o.kind) + '</span>' + (o.state ? '<span class="chip ' + (full ? 'done' : 'state') + '">' + esc(o.state) + '</span>' : '') + '</div>' +
+          '<div class="meta">' + esc([o.model, o.grade, o.store, o.kubun].filter(Boolean).join('・')) + (o.area ? '　<b style="color:#B54708">📍' + esc(o.area) + '方面</b>' : '') + '</div>' +
+          '<div class="chips"><span class="chip kind">' + esc(o.kind) + '</span>' + (o.state ? '<span class="chip ' + (full ? 'done' : 'state') + '">' + esc(o.state) + '</span>' : '') +
+            (o.nochg && !full ? '<span class="chip bus">未充電</span>' : '') + (o.bus && !full ? '<span class="chip bus">バスバー未交換</span>' : '') + '</div>' + // 12/24b：修理タブと同じ
           '<div class="pbar' + (full ? ' full' : '') + '"><div style="width:' + Math.min(100, o.pct) + '%"></div></div><div class="pct">' + o.pct + '%</div></div>';
       }).join('') : '<div class="empty">この日の修理はありません</div>';
     }
@@ -6903,9 +6904,33 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       if (cntData && cntData.key === key && current && current.key === key) { if ($('main') && document.querySelector('[data-crow]')) cRead(); cntData.pf = pf; renderOrder(false); }
     }).catch(function () { /* 粗利が出なくても動く */ });
   }
-  function cRowsInit() {
+  // 12/24b（桜井さん 12/23）：入れかけの本数を残す。ほかのタブに移った・棚を数え直した・種類を直したあとも、選んだユニットと本数はそのまま
+  //   この端末に受注ごとに覚える（2日で消える）。「この本数で充電開始」が通ったとき・取り消したときに消す
+  var C_DRAFT = 'hvrc_cdraft';
+  function cDraftAll() { try { var a = JSON.parse(localStorage.getItem(C_DRAFT) || '{}') || {}, now = Date.now(); Object.keys(a).forEach(function (k) { if (!a[k] || now - (a[k].at || 0) > 2 * 86400000) delete a[k]; }); return a; } catch (e) { return {}; } }
+  function cDraftPut(key) {
+    if (!key || !cntData || cntData.key !== key) return;
+    var used = cRows.some(function (r) { return r.grade || Number(r.n) > 0; });
+    try { var a = cDraftAll(); if (used) a[key] = { at: Date.now(), rows: cRows.map(function (r) { return { cat: r.cat, grade: r.grade || '', rank: r.rank || '', lot: r.lot || '', n: r.n === undefined ? '' : r.n, nAuto: !!r.nAuto, lo: r.lo === undefined ? '' : r.lo, hi: r.hi === undefined ? '' : r.hi }; }) }; else delete a[key]; localStorage.setItem(C_DRAFT, JSON.stringify(a)); } catch (e) { /* 覚えられなくても動く */ }
+  }
+  function cDraftDel(key) { try { var a = cDraftAll(); delete a[key]; localStorage.setItem(C_DRAFT, JSON.stringify(a)); } catch (e) { /* なくても動く */ } }
+  function cRowsInit(fresh) {
     var d = cntData; if (!d) return;
     var rest = Math.max((d.need || 0) - d.have, 0);
+    if (fresh) cDraftDel(d.key);
+    var dr = fresh ? null : cDraftAll()[d.key];
+    if (dr && dr.rows && dr.rows.length && !(d.need && d.have >= d.need)) {
+      cRows = dr.rows.map(function (r) {
+        var x = { cat: r.cat === '半年' || r.cat === '使用可能' ? r.cat : d.cat, grade: r.grade || '', rank: r.rank || '', lot: r.lot || '', n: r.n, nAuto: !!r.nAuto, lo: r.lo, hi: r.hi };
+        if (x.grade && x.rank) { // 今の棚にもうないユニットは、選び直してもらう（本数はそのまま）
+          var id = x.cat + '/' + x.grade + '/' + x.rank;
+          var ok = x.lot ? !!cLotOf(id, x.lot) : (d.shelves[id] || 0) > 0;
+          if (!ok) { x.grade = ''; x.rank = ''; x.lot = ''; x.lo = ''; x.hi = ''; }
+        }
+        return x;
+      });
+      return;
+    }
     cRows = [{ cat: d.cat, grade: '', rank: '', lot: '', n: '', nAuto: true }]; // ① ユニットを選ぶと ② 本数が入る
   }
   function chargeModeSeg() {
@@ -6989,7 +7014,8 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     }
     if (d.stuckSelf) html += '<div class="advice mid" style="margin-top:8px">この受注は' + esc(d.stuckSelf) + 'です。作ったバッテリーは、新しい修理の充電開始の画面で「この修理に回す」を押すと回せます（棚に戻すときは下の「取り消す」）</div>';
     if (d.need && d.have >= d.need) {
-      html += '<div class="big-ok">必要本数そろっています</div>';
+      html += d.have > d.need ? '<div class="warnbox"><b>必要本数（' + d.need + '本）より ' + (d.have - d.need) + '本多く付いています（いま ' + d.have + '本）。</b>前に入れた分がほかの修理に回ったまま残っていないか確かめてください。ほかの修理で使ったなら「作ったバッテリーを回す」か「棚に戻す」で直します</div>' // 12/24b（R573 の40本の件）
+        : '<div class="big-ok">必要本数そろっています</div>';
       if (d.pf) html += '<div class="advice" id="cPf">' + cPfInner() + '</div>';
     } else {
       html += cQuickHtml();
@@ -7019,6 +7045,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
         }
         html += '</div>';
       });
+      cDraftPut(d.key); // 12/24b：選び直したり本数を変えたりするたびに覚える
       html += '<div id="cSum">' + cSumHtml() + '</div>';
       html += '<button class="btn sub cadd" data-cadd="1">＋ ユニットを足す（足りないとき・分かれたとき）</button>';
       if (d.pf) html += '<div class="advice" id="cPf">' + cPfInner() + '</div>';
@@ -7249,6 +7276,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   document.addEventListener('change', function (e) { var t = e.target; if (t.getAttribute && t.getAttribute('data-crow') !== null && $('cPf')) { cRead(); $('cPf').innerHTML = cPfInner(); } });
   function cRead() {
     document.querySelectorAll('[data-crow]').forEach(function (el) { var r = cRows[Number(el.getAttribute('data-crow'))]; if (r) r[el.getAttribute('data-ck')] = el.value; });
+    if (current && cntData && cntData.key === current.key) cDraftPut(current.key); // 12/24b
   }
   function cntSave(reason) {
     cRead();
@@ -7270,7 +7298,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       loading(false);
       if (!current || current.key !== key) return;
       if (d.warn) return warnSheet(d.warn).then(function (r) { if (r) return cntSave(r); });
-      cntData = d; cRowsInit(); invData = null; cntPfLater(d, key);
+      cntData = d; cRowsInit(true); invData = null; cntPfLater(d, key); // 12/24b：入れ終わったので、入れかけは消す
       if (d.notes && d.notes.length) toast(d.notes.join('／'));
       if (d.checked) {
         okToast(d.have + '本そろいました。「充電開始」をチェックしました');
@@ -7527,7 +7555,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       call('cntQuickUse', { key: qk, origin: qo, noPf: true }).then(function (d) {
         loading(false);
         if (!current || current.key !== qk) return;
-        cntData = d; cRowsInit(); invData = null; cntPfLater(d, qk);
+        cntData = d; cRowsInit(true); invData = null; cntPfLater(d, qk);
         okToast((d.notes || []).join('／'));
         if (d.checked) { openInline = ''; return fetchOrder(qk).then(function (o) { current = o; renderOrder(false); listCache = null; }); }
         renderOrder(false);
@@ -7575,7 +7603,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       var ck = current.key;
       confirmSheet('数で入れた充電開始の本数を、棚に戻しますか？（チェックはそのままです。外すときはチェックも取り消してください）', '棚に戻す').then(function (ok) {
         if (!ok) return;
-        call('cntChargeUndo', { key: ck, noPf: true }).then(function (d) { cntData = d; cRowsInit(); invData = null; renderOrder(false); cntPfLater(d, ck); }).catch(function (er) { toast(er.message); });
+        call('cntChargeUndo', { key: ck, noPf: true }).then(function (d) { cntData = d; cRowsInit(true); invData = null; renderOrder(false); cntPfLater(d, ck); }).catch(function (er) { toast(er.message); });
       });
       return;
     }
