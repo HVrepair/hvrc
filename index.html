@@ -583,7 +583,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-24e';
+  var SCREEN_VERSION = '2026-12-24f';
   window.HV_SCREEN_VERSION = SCREEN_VERSION; // 見張り役へ送るエラーに付ける（12/19i）
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
@@ -608,7 +608,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   //   data-notr の中（お客様の名前など、訳さないところ）はさわらない
   var LANG = 'ja';
   try { LANG = localStorage.getItem('hv_lang') === 'en' ? 'en' : 'ja'; } catch (e) { /* 保存できない端末は日本語 */ }
-  window.HV_EN = window.HV_EN || {}; Object.assign(window.HV_EN, {"名前を直す": "Edit name", "受注シートの「会社」の列": "\"Company\" column in the order sheet", "（そのまま）": "(no change)", "男": "Male", "女": "Female", "同じお客様かもしれない修理（チェックしたものもいっしょに直します）": "Repairs that may be the same customer (checked ones are changed too)", "同じ名前": "Same name", "同じ電話番号": "Same phone", "名前を入れてください": "Enter the name", "受注シートの「氏名」を書きかえます。電子受付・発行ずみの書類・写真のフォルダの名前はそのままです": "Rewrites \"Name\" in the order sheet. The e-intake, documents already issued and photo folder names stay as they are", "件あります（多いので出していません）": " more (too many to show)", "名前の最初に「=」「+」「-」「@」は使えません": "A name cannot start with \"=\", \"+\", \"-\" or \"@\""}); // 12/24e：名前を直す
+  window.HV_EN = window.HV_EN || {}; Object.assign(window.HV_EN, {"名前を直す": "Edit name", "受注シートの「会社」の列": "\"Company\" column in the order sheet", "（そのまま）": "(no change)", "男": "Male", "女": "Female", "同じお客様かもしれない修理（チェックしたものもいっしょに直します）": "Repairs that may be the same customer (checked ones are changed too)", "同じ名前": "Same name", "同じ電話番号": "Same phone", "名前を入れてください": "Enter the name", "受注シートの「氏名」を書きかえます。電子受付・発行ずみの書類・写真のフォルダの名前はそのままです": "Rewrites \"Name\" in the order sheet. The e-intake, documents already issued and photo folder names stay as they are", "件あります（多いので出していません）": " more (too many to show)", "同じお客様かもしれない修理はありません": "No other repairs that may be the same customer", "同じお客様の修理を探しています…（このまま名前を直して保存してもかまいません）": "Looking for other repairs of the same customer… (you can save the name now)", "同じお客様の修理を探せませんでした（": "Could not look for other repairs (", "）。この修理だけ直せます": "). You can change this repair only", "名前の最初に「=」「+」「-」「@」は使えません": "A name cannot start with \"=\", \"+\", \"-\" or \"@\""}); // 12/24e：名前を直す
   var EN = window.HV_EN || {}, EN_RX = null, JRX = /[ぁ-んァ-ヶ一-龥々〜]/;
   // 「11月の休み」のように月の数字のあとに続く言葉：月を Nov にしたあとでも辞書が当たるように、「月」を取った形も入れておく
   Object.keys(EN).forEach(function (k) { if (k.length > 2 && k.charAt(0) === '月' && EN[k.slice(1)] === undefined) EN[k.slice(1)] = EN[k]; });
@@ -5689,19 +5689,32 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   });
 
   // ---- お客様の名前を直す（12/24e〜）：受注シートの「氏名」と「会社」の列。同じお客様のほかの修理もまとめて ----
-  function nameSheet(v) {
+  function nameSheet(v, candsP) {
     return new Promise(function (resolve) {
       var bg = document.createElement('div');
       bg.className = 'sheet-bg';
       var sexes = v.sexes || ['男', '女', '会社'];
       var sexHtml = v.sexCol ? '<div class="note" style="margin-top:10px">受注シートの「会社」の列</div><div id="nmSex" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">' +
         ['（そのまま）'].concat(sexes).map(function (x, i) { var val = i ? x : ''; return '<label class="mini" style="display:inline-flex;align-items:center;gap:4px"><input type="radio" name="nmSex" value="' + esc(val) + '"' + (val === '' ? ' checked' : '') + '>' + esc(x) + (i && x === v.sex ? '（今）' : '') + '</label>'; }).join('') + '</div>' : '';
-      var cands = v.cands || [];
-      var listHtml = cands.length ? '<div class="note" style="margin-top:10px">同じお客様かもしれない修理（チェックしたものもいっしょに直します）</div><div style="max-height:40vh;overflow:auto;margin-top:4px">' +
-        cands.map(function (c, i) {
-          var why = [c.sameName ? '同じ名前' : '', c.sameTel ? '同じ電話番号' : ''].filter(Boolean).join('・');
-          return '<label style="display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-bottom:1px solid rgba(0,0,0,.08)"><input type="checkbox" data-nmk="' + i + '"' + (c.on ? ' checked' : '') + '><span><b>' + esc(c.no) + '</b>　<span data-notr>' + esc(c.name) + '</span>' + (c.cancel ? '（キャンセル）' : '') + '<br><span class="note">' + esc([c.date, c.store, c.model, why].filter(Boolean).join('・')) + '</span></span></label>';
-        }).join('') + '</div>' + (v.more ? '<div class="note">ほかに ' + v.more + '件あります（多いので出していません）</div>' : '') : '';
+      var cands = [];
+      function candHtml(list, more) { // 12/24f：開いたあとで探した結果を入れる
+        if (!list.length) return '<div class="note" style="margin-top:10px">同じお客様かもしれない修理はありません</div>';
+        return '<div class="note" style="margin-top:10px">同じお客様かもしれない修理（チェックしたものもいっしょに直します）</div><div style="max-height:40vh;overflow:auto;margin-top:4px">' +
+          list.map(function (c, i) {
+            var why = [c.sameName ? '同じ名前' : '', c.sameTel ? '同じ電話番号' : ''].filter(Boolean).join('・');
+            return '<label style="display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-bottom:1px solid rgba(0,0,0,.08)"><input type="checkbox" data-nmk="' + i + '"' + (c.on ? ' checked' : '') + '><span><b>' + esc(c.no) + '</b>　<span data-notr>' + esc(c.name) + '</span>' + (c.cancel ? '（キャンセル）' : '') + '<br><span class="note">' + esc([c.date, c.store, c.model, why].filter(Boolean).join('・')) + '</span></span></label>';
+          }).join('') + '</div>' + (more ? '<div class="note">ほかに ' + more + '件あります（多いので出していません）</div>' : '');
+      }
+      var listHtml = '<div id="nmCands"><div class="note" style="margin-top:10px">同じお客様の修理を探しています…（このまま名前を直して保存してもかまいません）</div></div>';
+      if (candsP) candsP.then(function (r) {
+        if (!bg.isConnected) return;
+        cands = (r && r.cands) || [];
+        var box = bg.querySelector('#nmCands');
+        if (box) { box.innerHTML = candHtml(cands, r && r.more); }
+      }).catch(function (er) {
+        var box = bg.querySelector('#nmCands');
+        if (box && bg.isConnected) box.innerHTML = '<div class="note" style="margin-top:10px">同じお客様の修理を探せませんでした（' + esc(er.message) + '）。この修理だけ直せます</div>';
+      });
       bg.innerHTML = '<div class="sheet"><p><b>名前を直す</b>（' + esc(v.no) + '）</p>' +
         '<input class="f" id="nmName" type="text" autocomplete="off" maxlength="60" value="' + esc(v.name || '') + '" placeholder="例 株式会社○○">' +
         sexHtml + listHtml +
@@ -5739,7 +5752,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     loading(true);
     call('orderNameView', { key: key }).then(function (v) {
       loading(false);
-      return nameSheet(v).then(function (r) {
+      return nameSheet(v, call('orderNameCands', { key: key })).then(function (r) {
         if (!r) return;
         if (r.name === v.name && !r.sex && !r.keys.length) { toast('変わっていません'); return; }
         loading(true);
