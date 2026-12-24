@@ -583,7 +583,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-24f';
+  var SCREEN_VERSION = '2026-12-24g';
   window.HV_SCREEN_VERSION = SCREEN_VERSION; // 見張り役へ送るエラーに付ける（12/19i）
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
@@ -5689,13 +5689,16 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   });
 
   // ---- お客様の名前を直す（12/24e〜）：受注シートの「氏名」と「会社」の列。同じお客様のほかの修理もまとめて ----
-  function nameSheet(v, candsP) {
+  function nameSheet(v, candsP, viewP) {
     return new Promise(function (resolve) {
       var bg = document.createElement('div');
       bg.className = 'sheet-bg';
-      var sexes = v.sexes || ['男', '女', '会社'];
-      var sexHtml = v.sexCol ? '<div class="note" style="margin-top:10px">受注シートの「会社」の列</div><div id="nmSex" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">' +
+      function sexBlock(v) { // 12/24g：「会社」の列は orderNameView が届いてから出す
+        var sexes = v.sexes || ['男', '女', '会社'];
+        return v.sexCol ? '<div class="note" style="margin-top:10px">受注シートの「会社」の列</div><div id="nmSex" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">' +
         ['（そのまま）'].concat(sexes).map(function (x, i) { var val = i ? x : ''; return '<label class="mini" style="display:inline-flex;align-items:center;gap:4px"><input type="radio" name="nmSex" value="' + esc(val) + '"' + (val === '' ? ' checked' : '') + '>' + esc(x) + (i && x === v.sex ? '（今）' : '') + '</label>'; }).join('') + '</div>' : '';
+      }
+      var sexHtml = '<div id="nmSexBox">' + (v.sexCol ? sexBlock(v) : '') + '</div>';
       var cands = [];
       function candHtml(list, more) { // 12/24f：開いたあとで探した結果を入れる
         if (!list.length) return '<div class="note" style="margin-top:10px">同じお客様かもしれない修理はありません</div>';
@@ -5726,7 +5729,15 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
         var r = bg.querySelector('input[name="nmSex"][value="' + (want && want !== v.sex ? want : '') + '"]');
         if (r) r.checked = true;
       }
-      bg.addEventListener('input', function (e) { if (e.target.id === 'nmName') autoSex(); });
+      if (viewP) viewP.then(function (w) { // 12/24g：画面はすぐ出し、今の名前と「会社」の列はあとで入れる
+        if (!bg.isConnected || !w) return;
+        var inp = $('nmName');
+        if (inp && !bg._nameTouched && w.name && inp.value !== w.name) inp.value = w.name;
+        v.name = w.name; v.sex = w.sex; v.sexCol = w.sexCol; v.sexes = w.sexes;
+        var box = bg.querySelector('#nmSexBox');
+        if (box && w.sexCol) { box.innerHTML = sexBlock(w); autoSex(); }
+      }).catch(function () { /* 「会社」の列は出さない。名前だけ直せる */ });
+      bg.addEventListener('input', function (e) { if (e.target.id === 'nmName') { bg._nameTouched = true; autoSex(); } });
       bg.addEventListener('change', function (e) { if (e.target.name === 'nmSex') bg._sexTouched = true; });
       bg.addEventListener('click', function (e) {
         var a = e.target.getAttribute('data-a');
@@ -5749,10 +5760,10 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   document.addEventListener('click', function (e) {
     if (!current || location.hash.indexOf('#/order/') !== 0 || !e.target.closest('[data-namefix]')) return;
     var key = current.key;
-    loading(true);
-    call('orderNameView', { key: key }).then(function (v) {
-      loading(false);
-      return nameSheet(v, call('orderNameCands', { key: key })).then(function (r) {
+    var v = { key: key, no: current.no, name: current.name || '', sex: '', sexCol: false };
+    var viewP = call('orderNameView', { key: key });
+    Promise.resolve().then(function () {
+      return nameSheet(v, call('orderNameCands', { key: key }), viewP).then(function (r) {
         if (!r) return;
         if (r.name === v.name && !r.sex && !r.keys.length) { toast('変わっていません'); return; }
         loading(true);
