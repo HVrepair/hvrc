@@ -583,7 +583,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-24g';
+  var SCREEN_VERSION = '2026-12-25b';
   window.HV_SCREEN_VERSION = SCREEN_VERSION; // 見張り役へ送るエラーに付ける（12/19i）
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
@@ -608,7 +608,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   //   data-notr の中（お客様の名前など、訳さないところ）はさわらない
   var LANG = 'ja';
   try { LANG = localStorage.getItem('hv_lang') === 'en' ? 'en' : 'ja'; } catch (e) { /* 保存できない端末は日本語 */ }
-  window.HV_EN = window.HV_EN || {}; Object.assign(window.HV_EN, {"名前を直す": "Edit name", "受注シートの「会社」の列": "\"Company\" column in the order sheet", "（そのまま）": "(no change)", "男": "Male", "女": "Female", "同じお客様かもしれない修理（チェックしたものもいっしょに直します）": "Repairs that may be the same customer (checked ones are changed too)", "同じ名前": "Same name", "同じ電話番号": "Same phone", "名前を入れてください": "Enter the name", "受注シートの「氏名」を書きかえます。電子受付・発行ずみの書類・写真のフォルダの名前はそのままです": "Rewrites \"Name\" in the order sheet. The e-intake, documents already issued and photo folder names stay as they are", "件あります（多いので出していません）": " more (too many to show)", "同じお客様かもしれない修理はありません": "No other repairs that may be the same customer", "同じお客様の修理を探しています…（このまま名前を直して保存してもかまいません）": "Looking for other repairs of the same customer… (you can save the name now)", "同じお客様の修理を探せませんでした（": "Could not look for other repairs (", "）。この修理だけ直せます": "). You can change this repair only", "名前の最初に「=」「+」「-」「@」は使えません": "A name cannot start with \"=\", \"+\", \"-\" or \"@\""}); // 12/24e：名前を直す
+  window.HV_EN = window.HV_EN || {}; Object.assign(window.HV_EN, {"新品を使う": "Use new modules", "何本使う？": "How many?", "（新品棚 ": "(new shelf ", "本・新品ユニット ": " pcs, new units ", "台）。棚に足りなければ新品ユニットを開けます。粗利は新品の値段で数えます": "). If the shelf is short, a new unit is opened. Profit counts the new-module price", "名前を直す": "Edit name", "受注シートの「会社」の列": "\"Company\" column in the order sheet", "（そのまま）": "(no change)", "男": "Male", "女": "Female", "同じお客様かもしれない修理（チェックしたものもいっしょに直します）": "Repairs that may be the same customer (checked ones are changed too)", "同じ名前": "Same name", "同じ電話番号": "Same phone", "名前を入れてください": "Enter the name", "受注シートの「氏名」を書きかえます。電子受付・発行ずみの書類・写真のフォルダの名前はそのままです": "Rewrites \"Name\" in the order sheet. The e-intake, documents already issued and photo folder names stay as they are", "件あります（多いので出していません）": " more (too many to show)", "同じお客様かもしれない修理はありません": "No other repairs that may be the same customer", "同じお客様の修理を探しています…（このまま名前を直して保存してもかまいません）": "Looking for other repairs of the same customer… (you can save the name now)", "同じお客様の修理を探せませんでした（": "Could not look for other repairs (", "）。この修理だけ直せます": "). You can change this repair only", "名前の最初に「=」「+」「-」「@」は使えません": "A name cannot start with \"=\", \"+\", \"-\" or \"@\""}); // 12/24e：名前を直す
   var EN = window.HV_EN || {}, EN_RX = null, JRX = /[ぁ-んァ-ヶ一-龥々〜]/;
   // 「11月の休み」のように月の数字のあとに続く言葉：月を Nov にしたあとでも辞書が当たるように、「月」を取った形も入れておく
   Object.keys(EN).forEach(function (k) { if (k.length > 2 && k.charAt(0) === '月' && EN[k.slice(1)] === undefined) EN[k.slice(1)] = EN[k]; });
@@ -7010,7 +7010,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     var dr = fresh ? null : cDraftAll()[d.key];
     if (dr && dr.rows && dr.rows.length && !(d.need && d.have >= d.need)) {
       cRows = dr.rows.map(function (r) {
-        var x = { cat: r.cat === '半年' || r.cat === '使用可能' ? r.cat : d.cat, grade: r.grade || '', rank: r.rank || '', lot: r.lot || '', n: r.n, nAuto: !!r.nAuto, lo: r.lo, hi: r.hi };
+        var x = { cat: r.cat === '半年' || r.cat === '使用可能' || (r.cat === '新品' && d.newStock) ? r.cat : d.cat, grade: r.grade || '', rank: r.rank || '', lot: r.lot || '', n: r.n, nAuto: !!r.nAuto, lo: r.lo, hi: r.hi };
         if (x.grade && x.rank) { // 今の棚にもうないユニットは、選び直してもらう（本数はそのまま）
           var id = x.cat + '/' + x.grade + '/' + x.rank;
           var ok = x.lot ? !!cLotOf(id, x.lot) : (d.shelves[id] || 0) > 0;
@@ -7112,6 +7112,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       // ① どのユニットから → ② 何本（11/17〜）
       html += '<div class="step">① どのユニットから出す？ → ② 何本出す？</div><div class="meta">ユニットが分かれたら「＋ ユニットを足す」</div>';
       cRows.forEach(function (r, i) {
+        if (r.cat === '新品') { html += cNewRowHtml(r, i); return; } // 12/25b：中古の修理に新品をまぜる
         var id = r.grade && r.rank ? r.cat + '/' + r.grade + '/' + r.rank : '';
         var cur = id ? cLotOf(id, r.lot) : null;
         var left = cLeft(i);
@@ -7137,6 +7138,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       cDraftPut(d.key); // 12/24b：選び直したり本数を変えたりするたびに覚える
       html += '<div id="cSum">' + cSumHtml() + '</div>';
       html += '<button class="btn sub cadd" data-cadd="1">＋ ユニットを足す（足りないとき・分かれたとき）</button>';
+      if (d.newStock && !cRows.some(function (r) { return r.cat === '新品'; })) html += '<button class="btn sub cadd" data-cnew="1">＋ 新品を使う（新品 ' + d.newStock.n + '本・理由を入れます）</button>';
       if (d.pf) html += '<div class="advice" id="cPf">' + cPfInner() + '</div>';
       html += '<div class="step">充電レーン（なくても可）' + (chosenLane ? '：' + esc(chosenLane) : '') + '</div>';
       html += '<div class="lanes">' + LANES.map(function (l, i) { return '<button data-lane="' + l + '"' + (chosenLane === l ? ' class="on"' : '') + '>' + (i + 1) + '</button>'; }).join('') + '</div>';
@@ -7294,6 +7296,17 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     return '<div class="bothok">✓ 数値 ' + esc(both.join('・')) + ' のモジュールは、' + (cat === '半年' ? '半年用の棚から1年保証' : '使用可能の棚から半年保証') + 'に使えます（' + esc(d.grade) + '）。ほかの数値は注意が出ます</div>';
   }
   /** 入れる本数の合計と、必要本数とのちがい（11/24g〜） */
+  // 12/25b：中古の修理に新品をまぜる行（新品棚・新品ユニットから。保存のときに理由を聞く）
+  function cNewRowHtml(r, i) {
+    var d = cntData, st = d.newStock || { n: 0, mod: 0, unit: 0, size: 28 }, left = cLeft(i);
+    return '<div class="crow" style="border-color:#7A5AF8;background:#F4F3FF"><div style="display:flex;gap:6px;align-items:center"><b style="flex:1">新品を使う</b>' +
+      '<button class="btn sub" data-cdel="' + i + '" style="width:auto;margin:0;padding:8px 10px">✕</button></div>' +
+      '<div class="meta" style="margin:4px 0 0">新品 <b>' + st.n + '本</b>（新品棚 ' + st.mod + '本・新品ユニット ' + st.unit + '台）。棚に足りなければ新品ユニットを開けます。粗利は新品の値段で数えます</div>' +
+      '<div class="step" style="margin-top:8px">何本使う？</div>' +
+      '<div style="display:flex;gap:6px;align-items:center"><input class="f" type="number" inputmode="numeric" data-crow="' + i + '" data-ck="n" value="' + esc(r.n) + '" style="min-width:0;margin:0;flex:1" placeholder="本">' +
+      (left > 0 ? '<button type="button" class="btn sub cnq" data-cn="' + i + '" data-v="' + left + '" style="width:auto;margin:0;padding:8px 10px">あと' + left + '本</button>' : '') + '</div>' +
+      (Number(r.n) > st.n ? '<div class="exp" style="margin-top:2px">新品の本数（' + st.n + '本）より多いです</div>' : '') + '</div>';
+  }
   function cSumHtml() {
     var d = cntData; if (!d || !d.need) return '';
     var tot = 0; cRows.forEach(function (x) { tot += Math.floor(Number(x.n) || 0); });
@@ -7371,11 +7384,12 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     cRead();
     var key = current.key;
     var rows = cRows.filter(function (r) { return Number(r.n) > 0; }).map(function (r) {
+      if (r.cat === '新品') return { cat: '新品', n: r.n }; // 12/25b
       var a = String(r.lot || '').split('|');
       return { cat: r.cat, grade: r.grade, rank: r.rank, n: r.n, unit: a[0] || '', range: a[1] || '', lo: r.lo === undefined ? '' : r.lo, hi: r.hi === undefined ? '' : r.hi };
     });
     if (!rows.length) { toast('本数を入れてください'); return; }
-    if (rows.some(function (r) { return !r.grade || !r.rank; })) { toast('① どのユニットから出すかを選んでください'); return; }
+    if (rows.some(function (r) { return r.cat !== '新品' && (!r.grade || !r.rank); })) { toast('① どのユニットから出すかを選んでください'); return; }
     if (rows.some(function (r) { return r.lo !== '' && r.hi !== '' && Number(r.lo) > Number(r.hi); })) { toast('使った数値は「下 〜 上」の順に選んでください'); return; }
     // 必要本数に足りないときは確かめる（多いときはサーバーが理由を聞く）
     var totN = rows.reduce(function (t, r) { return t + Math.floor(Number(r.n) || 0); }, 0), d0 = cntData;
@@ -7600,6 +7614,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       setTimeout(function () { var b = document.querySelector('[data-csave]'); if (b && b.scrollIntoView) b.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 50);
       return;
     }
+    if ((t = e.target.closest('[data-cnew]'))) { cRead(); cRows.push({ cat: '新品', grade: '', rank: '', lot: '', n: '', nAuto: false }); renderOrder(false); return; } // 12/25b
     if ((t = e.target.closest('[data-cadd]'))) { cRead(); var last = cRows[cRows.length - 1] || {}; cRows.push({ cat: last.cat || '使用可能', grade: '', rank: '', lot: '', n: '', nAuto: true }); renderOrder(false); return; }
     if ((t = e.target.closest('[data-cfix]'))) { // 検査の結果を直す → この行も正しい棚に
       e.preventDefault(); cRead();
