@@ -583,7 +583,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-25b';
+  var SCREEN_VERSION = '2026-12-27a';
   window.HV_SCREEN_VERSION = SCREEN_VERSION; // 見張り役へ送るエラーに付ける（12/19i）
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
@@ -608,6 +608,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   //   data-notr の中（お客様の名前など、訳さないところ）はさわらない
   var LANG = 'ja';
   try { LANG = localStorage.getItem('hv_lang') === 'en' ? 'en' : 'ja'; } catch (e) { /* 保存できない端末は日本語 */ }
+  window.HV_EN = window.HV_EN || {}; Object.assign(window.HV_EN, {"セキュリティロック解除": "Security lock release", "足す（＋¥": "Add (+¥", "・税込）": ", tax incl.)", "外す": "Remove", "（金額に入っています）": "(included in the amount)", "🗑 検査しないで廃棄・検査をやめる": "🗑 Scrap without testing / stop testing", "✖ このユニットを消す": "✖ Remove this unit", "検査しないで廃棄": "Scrap without testing", "① 使えないモジュールだけ廃棄にする": "① Scrap only the unusable modules", "② このユニットの検査をやめる": "② Stop testing this unit", "この分を廃棄にする": "Scrap these", "廃棄にする": "Scrap", "検査をやめる": "Stop testing", "🔌 診断終了（診断機を抜いて、業務アプリにもどる）": "🔌 Finish (unplug the scanner, back to the app)", "抜いた・診断終了": "Unplugged / finish", "さがす": "Search", "さがす（お名前・電話番号・車種・ことば）": "Search (name, phone, model, words)", "一覧にもどる": "Back to list"}); // 12/27a
   window.HV_EN = window.HV_EN || {}; Object.assign(window.HV_EN, {"新品を使う": "Use new modules", "何本使う？": "How many?", "（新品棚 ": "(new shelf ", "本・新品ユニット ": " pcs, new units ", "台）。棚に足りなければ新品ユニットを開けます。粗利は新品の値段で数えます": "). If the shelf is short, a new unit is opened. Profit counts the new-module price", "名前を直す": "Edit name", "受注シートの「会社」の列": "\"Company\" column in the order sheet", "（そのまま）": "(no change)", "男": "Male", "女": "Female", "同じお客様かもしれない修理（チェックしたものもいっしょに直します）": "Repairs that may be the same customer (checked ones are changed too)", "同じ名前": "Same name", "同じ電話番号": "Same phone", "名前を入れてください": "Enter the name", "受注シートの「氏名」を書きかえます。電子受付・発行ずみの書類・写真のフォルダの名前はそのままです": "Rewrites \"Name\" in the order sheet. The e-intake, documents already issued and photo folder names stay as they are", "件あります（多いので出していません）": " more (too many to show)", "同じお客様かもしれない修理はありません": "No other repairs that may be the same customer", "同じお客様の修理を探しています…（このまま名前を直して保存してもかまいません）": "Looking for other repairs of the same customer… (you can save the name now)", "同じお客様の修理を探せませんでした（": "Could not look for other repairs (", "）。この修理だけ直せます": "). You can change this repair only", "名前の最初に「=」「+」「-」「@」は使えません": "A name cannot start with \"=\", \"+\", \"-\" or \"@\""}); // 12/24e：名前を直す
   var EN = window.HV_EN || {}, EN_RX = null, JRX = /[ぁ-んァ-ヶ一-龥々〜]/;
   // 「11月の休み」のように月の数字のあとに続く言葉：月を Nov にしたあとでも辞書が当たるように、「月」を取った形も入れておく
@@ -820,7 +821,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   // 高速化（12/02f〜）：「修理の一覧」は Cloudflare から読む（サーバーが「使う」と言ったときだけ。だめなら今までどおり Apps Script へ）
   // 12/02g〜：どの画面を Cloudflare から読むかは、サーバーが決める（fastActions）。「更新」を押した直後の数秒は Apps Script から
   var FAST = { url: '', off: 0, acts: ['list'], freshUntil: 0 };
-  var FAST_READ = /^(me|list|cal|order|orderPf|orderPlanView|mypage|stats|profit|fl|mgmt|bidGuide|planRank|stockFit|canAccept|canOptions|canMonth|canDay|jobHidden|reReasons|rePrev|photoList|tripFee|pushStatus|cntCharge|cntChargePf|cntInspectView|cntLog|cntTrace|cntUnit|cntPlan|cntStuck|invHome|invUnit|invModule|invCharge|invCaseInfo|invNewPlan|invPre|invBuyList|invSellers|invSupStats|invJunkPast|newForm|newIndex|newFind|newLookup|ktView|etcView|kgView|wkNow|wkMonth|wkDay|wkPace|impView|dtestView|todoList|leaveMonth|cntShelfView|impUnitPlan|impRecent|impManualView|impResearch|statsBuy)$/; // 12/16c：cntShelfView・imp…・statsBuy を足した。見るだけの操作（Apps Script の HV_MIR.READ と同じ＋α）
+  var FAST_READ = /^(impScrapView|me|list|cal|order|orderPf|orderPlanView|mypage|stats|profit|fl|mgmt|bidGuide|planRank|stockFit|canAccept|canOptions|canMonth|canDay|jobHidden|reReasons|rePrev|photoList|tripFee|pushStatus|cntCharge|cntChargePf|cntInspectView|cntLog|cntTrace|cntUnit|cntPlan|cntStuck|invHome|invUnit|invModule|invCharge|invCaseInfo|invNewPlan|invPre|invBuyList|invSellers|invSupStats|invJunkPast|newForm|newIndex|newFind|newLookup|ktView|etcView|kgView|wkNow|wkMonth|wkDay|wkPace|impView|dtestView|todoList|leaveMonth|cntShelfView|impUnitPlan|impRecent|impManualView|impResearch|statsBuy)$/; // 12/16c：cntShelfView・imp…・statsBuy を足した。見るだけの操作（Apps Script の HV_MIR.READ と同じ＋α）
   try { FAST.url = localStorage.getItem('hv_fast') || ''; var fa = localStorage.getItem('hv_fast_a'); if (fa) FAST.acts = JSON.parse(fa); } catch (e) { /* なくても動く */ }
   function fastSet(u, acts) {
     if (u === undefined) return;
@@ -854,7 +855,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     // 押す操作には番号を付ける（12/02h〜）：Cloudflare と Apps Script の両方に届いても、1回だけ行う
     // 12/03b〜：Cloudflare で受ける「押す操作」（見るだけの操作でないもの）にも付ける
     if ((/^(check|flag)$/.test(action) || (FAST.acts.indexOf(action) >= 0 && !FAST_READ.test(action))) && !(payload && payload._op)) payload = Object.assign({}, payload || {}, { _op: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6) });
-    if (!IN_GAS && FAST.url && token && FAST.acts.indexOf(action) >= 0 && !(payload && payload.fresh) && Date.now() > FAST.off && Date.now() > FAST.freshUntil) {
+    if (!IN_GAS && FAST.url && token && FAST.acts.indexOf(action) >= 0 && action !== 'obdPlug' && !(payload && payload.fresh) && Date.now() > FAST.off && Date.now() > FAST.freshUntil) {
       var pl = payload;
       return fastCall(action, pl).catch(function (er) {
         if (er && er.code === 'app') throw er; // 操作そのものの注意（もうチェックされています など）は、そのまま出す
@@ -1328,7 +1329,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     else if (h === '#/inv/dtest') openDtest(); // 放電テストの結果（11/27k〜）
     else if (h.indexOf('#/inv/lot/') === 0) openCntUnit(decodeURIComponent(h.slice(10)));
     else if (h === '#/new') openNew();
-    else if (h === '#/calls' || h.indexOf('#/calls/') === 0) openCalls(h.split('/')[2] || '未処理'); // 12/23c：電話メモ
+    else if (h === '#/calls' || h.indexOf('#/calls/') === 0) { var cs = h.split('/'), cd = function (x) { try { return decodeURIComponent(x || ''); } catch (e) { return x || ''; } }; openCalls(cd(cs[2]) || '未処理', cd(cs.slice(3).join('/'))); } // 12/23c：電話メモ（12/27a：さがす）
     else if (h.indexOf('#/call/') === 0) openCallView(decodeURIComponent(h.slice(7)));
     else if (h === '#/hidden') openHidden();
     else if (h === '#/leave' || h.indexOf('#/leave/') === 0) leaveToKt(h.split('/')[2] || ''); // 11/24c〜 勤怠・休みにまとめた
@@ -1934,6 +1935,35 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     obdAct();
     if (!OBDP.t) OBDP.t = setInterval(obdPlugTick, 20000);
   }
+  // 12/27a（桜井さん）：Bluefy は診断が終わると閉じるので、抜き忘れはホーム画面の業務アプリの通知（サーバーから）で知らせる
+  //   読み終わった・保存した時刻をサーバーに送り直す（そこから5分たって［診断終了］がなければ通知。1分に1回まで）
+  function obdPlugPing() {
+    if (!OBDP.at || Date.now() - (OBDP.ping || 0) < 60000) return;
+    OBDP.ping = Date.now();
+    call('obdPlug', { on: true, key: OBD.key, no: OBD.no }).catch(function () { /* 通知だけなので止めない */ });
+  }
+  /** 診断終了：抜いたかを聞いて → 知らせを止める → つなぎを切る → 業務アプリ（修理の画面）へ */
+  function obdFinish() {
+    confirmSheet('診断機を車から抜きましたか？（差したままだと補機バッテリーが減ります）', '抜いた・診断終了').then(function (ok) {
+      if (!ok) { obdAct(); toast('診断機を抜いてから、もう一度［診断終了］を押してください'); return; }
+      var key = OBD.key;
+      OBDP.at = 0; if (OBDP.t) { clearInterval(OBDP.t); OBDP.t = null; }
+      obdPlugBox(false);
+      try { if (OBD.dev && OBD.dev.gatt.connected) OBD.dev.gatt.disconnect(); } catch (e) { /* もう切れている */ }
+      OBD.wr = null; OBD.nt = null;
+      var back = function () {
+        var to = key ? '#/order/' + encodeURIComponent(key) : '#/list';
+        if (navigator.bluetooth && obdIsIos()) { // Bluefy で開いている：いつもの業務アプリ（Safari）で修理の画面を開く
+          var url = location.href.split('#')[0] + to;
+          $('main').innerHTML = '<div class="big-ok">✅ 診断終了</div><div class="note">Bluefy を閉じて、いつもの業務アプリにもどってください。</div>' +
+            '<a class="btn" href="x-safari-' + esc(url) + '">業務アプリ（Safari）で修理の画面を開く</a><a class="btn sub" href="' + esc(to) + '" style="margin-top:8px">このまま Bluefy で修理の画面を見る</a>';
+          try { location.href = 'x-safari-' + url; } catch (e) { /* 開けなければ上のボタンで */ }
+        } else location.hash = to;
+      };
+      loading(true);
+      call('obdPlug', { on: false }).then(function () { okToast('診断終了。抜き忘れの知らせを止めました'); }).catch(function (e) { toast('知らせを止められませんでした：' + e.message); }).then(function () { loading(false); back(); });
+    });
+  }
   function obdPlugOff() {
     OBDP.at = 0; if (OBDP.t) { clearInterval(OBDP.t); OBDP.t = null; }
     obdPlugBox(false);
@@ -2164,7 +2194,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     call('obdSave', { key: OBD.key, car: OBD.car, km: OBD.km, when: OBD.when, memo: OBD.memo, adapter: ((OBD.dev && OBD.dev.name) || '') + ' ' + OBD.svc, n: OBD.log.length,
       hit: OBD.log.filter(function (x) { return /^(2[12]|02|1[2389])/.test(x.cmd) && /[0-9A-F]{2}\s?[0-9A-F]{2}/.test(x.res) && !/NO DATA|7F/.test(x.res); }).length, text: obdText(), // 12/21d：02・12・13・18・19 も
       sum: OBD.sum ? JSON.stringify(OBD.sum) : '' })
-      .then(function (r) { OBD.saved = r; OBD.list = null; OBDALL = null; obdAct(); okToast('保存しました（' + r.id + '）'); renderObd();
+      .then(function (r) { OBD.saved = r; OBD.list = null; OBDALL = null; obdAct(); obdPlugPing(); okToast('保存しました（' + r.id + '）'); renderObd();
         call('obdList', { key: OBD.key }).then(function (d) { OBD.list = d.list || []; if (location.hash.indexOf('#/obd') === 0) renderObd(); }).catch(function () { OBD.list = []; renderObd(); }); }) // 12/21d：保存したら一覧を読み直す（前は開き直すまで「読み込み中」）
       .catch(function (e) { toast(e.message + '（記録はこの端末に残っています。電波のある所でもう一度「保存」）'); })
       .then(function () { loading(false); });
@@ -2235,7 +2265,9 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       if (OBD.sum && (OBD.sum.v || OBD.sum.dtc)) html += obdSumHtml(OBD.sum, OBD.watching); // 12/21d：② 読んだ値
       if (OBD.log.length && !OBD.busy) {
         html += '<div class="card"><div class="row1"><span class="no">4. 残す</span><span class="date">' + OBD.log.length + '行</span></div>' +
-          '<button class="btn" data-obdsave="1">保存する</button><button class="btn sub" data-obdcopy="1">全文をコピー（Claude に貼る）</button>' +
+          '<button class="btn" data-obdsave="1">保存する</button>' +
+          '<button type="button" class="btn" data-obdfinish="1" style="background:#B42318;border-color:#B42318;color:#fff;margin-top:8px">🔌 診断終了（診断機を抜いて、業務アプリにもどる）</button>' + // 12/27a：保存のすぐ下に
+          '<button class="btn sub" data-obdcopy="1">全文をコピー（Claude に貼る）</button>' +
           (OBD.saved ? '<div class="meta">保存しました：' + esc(OBD.saved.id) + '</div>' : '') +
           '<div class="meta" style="margin-top:8px;max-height:220px;overflow:auto;font-family:monospace;font-size:11px;white-space:pre-wrap;background:#F7F8F6;padding:6px;border-radius:8px">' +
           esc(OBD.log.slice(-40).map(function (x) { return x.cmd + ' → ' + String(x.res).replace(/\n/g, ' | '); }).join('\n')) + '</div></div>';
@@ -2283,6 +2315,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     if (t.closest('[data-obdrun]')) { var md = t.closest('[data-obdrun]').getAttribute('data-obdrun'); OBD.ffOnly = md === 'ff'; OBD.nowOnly = md === 'now'; obdAct(); obdRunAll(); return; }
     if (t.closest('[data-obdwatch]')) { obdWatch(); return; }
     if (t.closest('[data-obdstop]')) { OBD.stop = true; toast('止めています（今の1つが終わったら止まります）'); return; }
+    if (t.closest('[data-obdfinish]')) { obdFinish(); return; } // 12/27a
     if (t.closest('[data-obdsave]')) { obdSave(); return; }
     if (t.closest('[data-obdcopy]')) { obdCopy(obdText()); return; }
     var g = t.closest('[data-obdget]');
@@ -4760,8 +4793,11 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       (d.memo ? '<div class="memobox">📝 ' + esc(d.memo).replace(/\n/g, '<br>') + ' <button type="button" class="mini" data-memoadd="1">メモを足す</button></div>' : '<div class="meta">📝 メモ <button type="button" class="mini" data-memoadd="1">メモを足す</button></div>') +
       bizSignHtml(d) + obOrderHtml(d) +
       (d.trip && !d.rerepair && d.kind !== 'その他' ? '<div class="meta">出張費：<b>' + (d.tripFee ? '¥' + Number(d.tripFee).toLocaleString() : 'まだ入っていません') + '</b>' +
-        (d.tripFee ? '（金額 ¥' + Number(d.amount || 0).toLocaleString() + ' のうち。修理代 ¥' + (Number(d.amount || 0) - d.tripFee).toLocaleString() + '）' : '') +
+        (d.tripFee ? '（金額 ¥' + Number(d.amount || 0).toLocaleString() + ' のうち。修理代 ¥' + (Number(d.amount || 0) - d.tripFee - (Number(d.optFee) || 0)).toLocaleString() + '）' : '') +
         ' <button type="button" class="mini" data-tripfee="1">' + (d.tripFee ? '直す' : '入れる') + '</button></div>' : '') +
+      (d.opts && d.opts.length && d.kind !== 'その他' ? d.opts.map(function (x) { // 12/27a：修理のオプション（セキュリティロック解除）。修理のあとで要ると分かったら足す
+        return '<div class="meta">🔓 ' + esc(x.name) + '：<b>' + (x.on ? '¥' + Number(x.fee).toLocaleString() + '（金額に入っています）' : 'なし') + '</b> <button type="button" class="mini" data-ordopt="' + esc(x.id) + '" data-on="' + (x.on ? '0' : '1') + '">' + (x.on ? '外す' : '足す（＋¥' + Number(x.price).toLocaleString() + '・税込）') + '</button></div>';
+      }).join('') : '') +
       (d.single ? '<div class="meta vsline">ボルテージセンサー：' + ['あり', 'なし'].map(function (x) { return '<button type="button" class="vsbtn' + (d.vs === x ? ' on' : '') + '" data-ordvs="' + x + '">' + (d.vs === x ? '✓ ' : '') + x + '</button>'; }).join('') +
         (d.vs ? (d.vs === 'なし' ? '<span class="meta">（なし：配線・冷却ファンの項目は出しません）</span>' : '') : '<span class="exp">　まだ入っていません。押して選んでください</span>') + '</div>' : '') +
       '<div class="chips"><span class="chip kind">' + esc(d.kind) + '</span><span class="chip ' + (full ? 'done' : 'state') + '">' + esc(d.state) + '</span>' +
@@ -5594,7 +5630,8 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
         }).join('');
         html += '<div class="lbl2">金額（受注シート・税込）</div><input class="f" type="number" inputmode="numeric" id="rpAmt" value="' + esc(amt) + '">';
         if (fee()) html += '<div class="note">出張費 ¥' + Number(fee()).toLocaleString() + ' を足した金額です（料金表の金額＋出張費）</div>';
-        html += '<div class="meta">' + (p.price ? '料金表：¥' + Number(p.base || p.price).toLocaleString() + (fee() ? ' ＋ 出張費 ¥' + Number(fee()).toLocaleString() + ' ＝ ¥' + Number(p.price).toLocaleString() : '') + '（税込）' + (String(amt) !== String(p.price) ? ' <button type="button" class="mini" data-rpprice="' + p.price + '">この金額にする</button>' : '') : '料金表にないので、金額を入れてください') + '</div>';
+        if (v.optFee) html += '<div class="note">オプション（セキュリティロック解除など）¥' + Number(v.optFee).toLocaleString() + ' も足した金額です</div>'; // 12/27a
+        html += '<div class="meta">' + (p.price ? '料金表：¥' + Number(p.base || p.price).toLocaleString() + (fee() || v.optFee ? (fee() ? ' ＋ 出張費 ¥' + Number(fee()).toLocaleString() : '') + (v.optFee ? ' ＋ オプション ¥' + Number(v.optFee).toLocaleString() : '') + ' ＝ ¥' + Number(p.price).toLocaleString() : '') + '（税込）' + (String(amt) !== String(p.price) ? ' <button type="button" class="mini" data-rpprice="' + p.price + '">この金額にする</button>' : '') : '料金表にないので、金額を入れてください') + '</div>';
         if (p.warns && p.warns.length) html += '<div class="warnbox" style="margin-top:8px">' + p.warns.map(esc).join('<br><br>') + '</div>';
         if (v.done) html += '<div class="note" style="margin-top:8px">修理は終わっています。保証書・領収書を渡していれば、作り直してください</div>';
         html += '<div class="two" style="margin-top:12px"><button data-a="0">やめる</button><button class="danger" data-a="1">変更する</button></div></div>';
@@ -5863,6 +5900,26 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       document.body.appendChild(bg);
     });
   }
+  // ---- 12/27a（桜井さん）：修理のオプション（セキュリティロック解除 4,000円・税込）を足す・外す。受注シートの金額に足し、備考に書く（領収書・請求書に別の行で出る） ----
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest && e.target.closest('[data-ordopt]');
+    if (!t || !current || location.hash.indexOf('#/order/') !== 0) return;
+    var key = current.key, id = t.getAttribute('data-ordopt'), on = t.getAttribute('data-on') === '1';
+    var x = (current.opts || []).filter(function (q) { return q.id === id; })[0];
+    if (!x) return;
+    var amt = Number(current.amount) || 0, y = function (n) { return '¥' + Number(n).toLocaleString(); };
+    var msg = on ? x.name + '（' + y(x.price) + '・税込）を足しますか？　金額 ' + y(amt) + ' → ' + y(amt + x.price) + '（領収書・請求書にも載ります）'
+      : x.name + '（' + y(x.fee) + '）を外しますか？　金額 ' + y(amt) + ' → ' + y(amt - x.fee);
+    confirmSheet(msg, on ? '足す' : '外す').then(function (ok) {
+      if (!ok) return;
+      loading(true);
+      return call('orderOpt', { key: key, id: id, on: on }).then(function (d) {
+        listCache = null; calData = null;
+        if (current && current.key === key) { current = d; renderOrder(false); }
+        okToast((d.notes || []).join('。'));
+      });
+    }).catch(function (er) { toast(er.message); }).then(function () { loading(false); });
+  });
   document.addEventListener('click', function (e) {
     if (!current || location.hash.indexOf('#/order/') !== 0 || !e.target.closest('[data-tripfee]')) return;
     var key = current.key;
@@ -8046,6 +8103,81 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       '<div style="display:flex;gap:6px;align-items:center;margin-top:4px">' + num('n', '本数', '1.1') + '<span class="meta" style="white-space:nowrap">本　数値</span>' + num('lo', 'から', 1) + '<span>〜</span>' + num('hi', 'まで', 1) +
       ((ci.rows || []).length > 1 ? '<button class="btn sub" data-cidel="' + i + '" style="width:auto;margin:0;padding:8px 10px">✕</button>' : '') + '</div></div>';
   }
+  // ---- 12/27a（桜井さん）：検査しないで廃棄（端子がだめなど）・検査をやめて残りを全部廃棄。廃棄＝ジャンク用（不合格と同じ） ----
+  function ciScrapOpen(unitNo) {
+    loading(true);
+    call('impScrapView', { unitNo: unitNo }).then(function (v) {
+      var bg = document.createElement('div'); bg.className = 'sheet-bg';
+      var st = { n: '', qrs: {}, reason: v.reasons[0], other: '' };
+      var rest = v.unread + v.waiting.length;
+      var draw = function () {
+        var h = '<div class="sheet" style="max-height:90vh;overflow:auto"><p><b>🗑 ' + esc(v.unitNo) + '　検査しないで廃棄</b>（' + esc(v.model) + (v.need ? '・' + v.need + '本' : '') + '）</p>' +
+          '<div class="meta">今：まだ検査していない <b>' + v.unread + '本</b>' + (v.waiting.length ? '・QRを読んで結果待ち <b>' + v.waiting.length + '本</b>' : '') + (v.ok ? '・合格（棚に入る前）' + v.ok + '本' : '') + (v.filed ? '・棚 ' + v.filed + '本' : '') + (v.junk ? '・ジャンク ' + v.junk + '本' : '') + '</div>';
+        if (!v.can) return h + '<div class="warnbox">今「' + esc(v.state) + '」のユニットなので、ここでは廃棄にできません</div><div class="two" style="margin-top:12px"><button data-a="0">とじる</button></div></div>';
+        h += '<div class="lbl2">理由</div><select class="f" id="scReason">' + v.reasons.map(function (r) { return '<option' + (r === st.reason ? ' selected' : '') + '>' + esc(r) + '</option>'; }).join('') + '</select>' +
+          (st.reason === 'その他' ? '<input class="f" id="scOther" value="' + esc(st.other) + '" placeholder="理由を入れる">' : '');
+        h += '<div class="panel" style="margin-top:10px"><b>① 使えないモジュールだけ廃棄にする</b><div class="meta">端子がだめなど、検査に回さないモジュール。残りは今までどおり検査します</div>' +
+          '<div class="lbl2">まだ検査していない中から（最大 ' + v.unread + '本）</div><input class="f" type="number" inputmode="numeric" id="scN" min="0" max="' + v.unread + '" value="' + esc(st.n) + '" placeholder="本数"' + (v.unread ? '' : ' disabled') + '>' +
+          (v.waiting.length ? '<div class="lbl2">QRを読んである結果待ちのモジュールから</div>' + v.waiting.map(function (w) { return '<label class="meta" style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" data-scqr="' + esc(w.qr) + '" style="width:22px;height:22px"' + (st.qrs[w.qr] ? ' checked' : '') + '> <b>' + esc(w.short) + '</b>　' + esc(w.why) + '</label>'; }).join('') : '') +
+          '<button type="button" class="btn" data-sc="pre" style="margin-top:8px">この分を廃棄にする</button></div>';
+        h += '<div class="panel" style="margin-top:10px;border:2px solid #B42318"><b>② このユニットの検査をやめる</b><div class="meta">ほぼ使えないと分かったとき。残りの <b>' + rest + '本</b>を全部廃棄にして、ユニットを検査済みにします' + (v.ok ? '（合格の ' + v.ok + '本は棚に入ります）' : '') + '</div>' +
+          '<button type="button" class="btn" data-sc="stop" style="margin-top:8px;background:#B42318;border-color:#B42318;color:#fff">検査をやめて、残り ' + rest + '本を全部廃棄にする</button></div>';
+        return h + '<div class="two" style="margin-top:12px"><button data-a="0">やめる</button></div></div>';
+      };
+      var keep = function () { var n = bg.querySelector('#scN'), o = bg.querySelector('#scOther'); if (n) st.n = n.value; if (o) st.other = o.value; };
+      bg.innerHTML = draw();
+      bg.addEventListener('change', function (e) {
+        if (e.target.id === 'scReason') { keep(); st.reason = e.target.value; bg.innerHTML = draw(); }
+        var q = e.target.getAttribute && e.target.getAttribute('data-scqr'); if (q) st.qrs[q] = e.target.checked;
+      });
+      bg.addEventListener('click', function (e) {
+        if (e.target === bg || e.target.getAttribute('data-a') === '0') { document.body.removeChild(bg); return; }
+        var b = e.target.closest('[data-sc]'); if (!b) return;
+        keep();
+        var mode = b.getAttribute('data-sc'), reason = st.reason === 'その他' ? String(st.other || '').trim() : st.reason;
+        if (!reason) { toast('理由を入れてください'); return; }
+        var qrs = Object.keys(st.qrs).filter(function (q) { return st.qrs[q]; }), n = Math.floor(Number(st.n) || 0);
+        if (mode === 'pre') {
+          if (n < 0 || n > v.unread) { toast('本数は 0〜' + v.unread + ' で入れてください'); return; }
+          if (!n && !qrs.length) { toast('廃棄にする本数を入れるか、モジュールを選んでください'); return; }
+        }
+        var msg = mode === 'stop' ? v.unitNo + ' の検査をやめて、残り ' + rest + '本を全部廃棄（ジャンク用）にしますか？（元にもどせません）' : v.unitNo + ' の ' + (n + qrs.length) + '本を、検査しないで廃棄（ジャンク用）にしますか？';
+        confirmSheet(msg, mode === 'stop' ? '検査をやめる' : '廃棄にする').then(function (ok) {
+          if (!ok) return;
+          loading(true);
+          call('impScrap', { unitNo: v.unitNo, mode: mode, n: n, qrs: qrs, reason: reason }).then(function (d) {
+            if (bg.parentNode) document.body.removeChild(bg);
+            ci.data = d; ci.unit = null; ci.auto = null; ci.rows = null; invData = null;
+            if (location.hash === '#/inv/cinsp') renderCntInspect();
+            okToast(d.note + ((d.notes || []).length ? '。' + d.notes.join('。') : ''));
+          }).catch(function (er) { toast(er.message); }).then(function () { loading(false); });
+        });
+      });
+      document.body.appendChild(bg);
+    }).catch(function (er) { toast(er.message); }).then(function () { loading(false); });
+  }
+  // ---- 12/27a（桜井さん）：途中までになっているユニットを一覧から消す（店長・管理者。記録は「取消」で残る） ----
+  function ciDropOpen(unitNo) {
+    var bg = document.createElement('div'); bg.className = 'sheet-bg';
+    bg.innerHTML = '<div class="sheet"><p><b>✖ ' + esc(unitNo) + ' を消す</b></p><div class="meta">この一覧から消します（記録は「取消」で残ります）。未計測に残っているこのユニットの本数も消します。<b>ジャンクには入りません。</b>現物があって使えないときは「検査しないで廃棄・検査をやめる」のほうを使ってください</div>' +
+      '<div class="lbl2">理由</div><input class="f" id="dropWhy" value="はじめのころの記録（現物はもうない）">' +
+      '<div class="two" style="margin-top:12px"><button data-a="0">やめる</button><button class="danger" data-a="1">消す</button></div></div>';
+    bg.addEventListener('click', function (e) {
+      var a = e.target.getAttribute('data-a');
+      if (a === null && e.target !== bg) return;
+      var why = String((bg.querySelector('#dropWhy') || {}).value || '').trim();
+      if (a === '1' && !why) { toast('理由を入れてください'); return; }
+      document.body.removeChild(bg);
+      if (a !== '1') return;
+      loading(true);
+      call('impUnitDrop', { unitNo: unitNo, reason: why }).then(function (d) {
+        ci.data = d; ci.unit = null; ci.auto = null; ci.rows = null; invData = null;
+        if (location.hash === '#/inv/cinsp') renderCntInspect();
+        okToast(d.note + ((d.notes || []).length ? '。' + d.notes.join('。') : ''));
+      }).catch(function (er) { toast(er.message); }).then(function () { loading(false); });
+    });
+    document.body.appendChild(bg);
+  }
   function renderCntInspect() {
     var d = ci.data; if (!d) return;
     var html = '';
@@ -8060,7 +8192,9 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
         return '<div class="card tap" data-ciu="' + esc(u.unitNo) + '"><div class="row1"><span class="no">' + esc(u.unitNo) + '</span><span class="date">' + esc(u.state) + '</span></div><div class="meta">' + esc(u.kind + '　' + u.model + '　' + (u.n ? u.n + '本' : '') + (u.src ? '　' + u.src.replace('/', ' ') : '')) + '</div>' +
           (ageTxt ? '<div style="margin-top:4px">' + ageTxt + '</div>' : '') +
           '<div style="margin-top:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">' + (u.preT ? '<span class="chip ' + (preLeft ? 'state' : 'done') + '">⚡ ' + esc(u.preKind || 'ほったらかし') + ' ' + esc(u.pre) + '〜' + (preLeft ? '（あと約' + preLeft + '時間）' : '（もう検査できます）') + '</span><button type="button" class="mini" data-cipre="' + esc(u.unitNo) + '" data-on="0">記録を消す</button>'
-            : '<button type="button" class="mini" data-cipre="' + esc(u.unitNo) + '" data-on="1" data-kind="放電のみ">⚡ 放電のみで始めた（約' + (d.preHDis || 5) + '時間）</button><button type="button" class="mini" data-cipre="' + esc(u.unitNo) + '" data-on="1" data-kind="ほったらかし">⚡ ほったらかしで始めた（約' + (d.preH || 24) + '時間）</button>' + (ret ? '<span class="meta">戻りは放電のみになりやすい</span>' : '')) + '</div></div>';
+            : '<button type="button" class="mini" data-cipre="' + esc(u.unitNo) + '" data-on="1" data-kind="放電のみ">⚡ 放電のみで始めた（約' + (d.preHDis || 5) + '時間）</button><button type="button" class="mini" data-cipre="' + esc(u.unitNo) + '" data-on="1" data-kind="ほったらかし">⚡ ほったらかしで始めた（約' + (d.preH || 24) + '時間）</button>' + (ret ? '<span class="meta">戻りは放電のみになりやすい</span>' : '')) + '</div>' +
+          '<div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="mini" data-ciscrap="' + esc(u.unitNo) + '">🗑 検査しないで廃棄・検査をやめる</button>' + // 12/27a
+          (me && (me.role === '店長' || me.role === '管理者') ? '<button type="button" class="mini" data-cidrop="' + esc(u.unitNo) + '" style="color:#B42318">✖ このユニットを消す</button>' : '') + '</div></div>';
       }).join('') : '<div class="empty">結果を入れていないユニットはありません</div>';
       if (d.loose && d.loose.length) html += '<div class="panel" style="border:2px solid #F79009;background:#FFFAEB;margin-top:12px"><b>📦 番号のないバラの仕入れ</b><div class="meta">前の版で入れたバラは管理番号がないので、上の一覧（予備充放電・検査）に出ません。番号を付けると出ます（本数は変わりません）</div>' +
         d.loose.map(function (x) { return '<div class="sgl"><b>' + esc(x.id) + '</b>　' + esc(x.date + '・' + x.supplier + '・バラ ' + x.qty + '本・' + x.cell.replace('/', ' ')) + '<button type="button" class="btn" data-cilooseno="' + esc(x.id) + '" style="margin:6px 0 0">番号を付けて一覧に出す</button></div>'; }).join('') + '</div>';
@@ -8712,6 +8846,8 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
         call('invBuyLooseNo', { id: lid }).then(function (d) { ci.data = d; renderCntInspect(); okToast(d.note || ''); }).catch(function (er) { toast(er.message); }).then(function () { loading(false); });
         return;
       }
+      if ((t = e.target.closest('[data-ciscrap]'))) { ciScrapOpen(t.getAttribute('data-ciscrap')); return; } // 12/27a：検査しないで廃棄・検査をやめる
+      if ((t = e.target.closest('[data-cidrop]'))) { ciDropOpen(t.getAttribute('data-cidrop')); return; } // 12/27a：途中までのユニットを消す（店長・管理者）
       if ((t = e.target.closest('[data-cipre]'))) { // 予備充放電を始めた（受けられるかの判定で、いつ検査できるかに使う）
         var pu = t.getAttribute('data-cipre'), on = t.getAttribute('data-on') === '1';
         loading(true);
@@ -10629,18 +10765,24 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     if (CALLS.busy) return; CALLS.busy = true;
     call('callList', { status: '未処理' }).then(function (d) { CALLS.d = d; CALLS.at = Date.now(); put(); }).catch(function () { /* 出せなくても一覧は動く */ }).then(function () { CALLS.busy = false; });
   }
-  function openCalls(st) {
+  // 12/27a（桜井さん）：電話メモをさがす（単語・お名前・電話番号・車種。要約と文字起こしの中も）。アドレスは #/calls/さがす/ことば
+  function openCalls(st, q) {
     setNav('#/list', '#/list'); $('title').textContent = '📞 電話メモ';
+    q = String(q || '').trim();
+    var find = st === 'さがす';
+    var box = '<form id="callFind" style="display:flex;gap:6px;margin:0 0 8px"><input class="f" id="callQ" type="search" enterkeyhint="search" value="' + esc(q) + '" placeholder="さがす（お名前・電話番号・車種・ことば）" style="flex:1;min-width:0;margin:0"><button type="submit" class="mini" style="padding:0 14px">さがす</button></form>';
+    if (find && !q) { $('main').innerHTML = box + '<div class="empty">さがすことばを入れてください</div>'; return; }
     loading(true);
-    call('callList', { status: st }).then(function (d) {
+    call('callList', find ? { q: q } : { status: st }).then(function (d) {
       if (st === '未処理') { CALLS.d = d; CALLS.at = Date.now(); }
       var c = d.counts || {}, L = d.list || d.items || [];
-      var html = '<div class="seg wrap">' + ['未処理', '処理中', '済み', '失敗', '対象外'].map(function (k) { return '<a class="' + (k === st ? 'on' : '') + '" href="#/calls/' + encodeURIComponent(k) + '" style="text-decoration:none;padding:6px 10px">' + k + (c[k] !== undefined ? ' ' + c[k] : '') + '</a>'; }).join('') + '</div>';
+      if (find && d.q === undefined) { $('main').innerHTML = box + '<div class="empty">さがす機能は、まだ準備中です（Cloudflare のほうの直しが入ると使えます）</div>'; return; }
+      var html = box + (find ? '<div class="meta" style="margin:0 0 8px">「' + esc(q) + '」' + L.length + '件' + (d.more ? '（新しいものから ' + L.length + '件まで）' : '') + '　<a href="#/calls">一覧にもどる</a></div>' : '') + '<div class="seg wrap">' + ['未処理', '処理中', '済み', '失敗', '対象外'].map(function (k) { return '<a class="' + (k === st ? 'on' : '') + '" href="#/calls/' + encodeURIComponent(k) + '" style="text-decoration:none;padding:6px 10px">' + k + (c[k] !== undefined ? ' ' + c[k] : '') + '</a>'; }).join('') + '</div>';
       html += L.length ? L.map(function (x) {
         var nw = /新規/.test(String(x.purpose || x.kind || ''));
         return '<a class="card" href="#/call/' + encodeURIComponent(x.id) + '" style="display:block;text-decoration:none;color:inherit' + (nw ? ';border-left:4px solid #F79009' : '') + '"><div class="row1"><span class="no">' + esc(x.purpose || '（用件不明）') + '</span><span class="date">' + esc(callWhen(x)) + (x.seconds ? '・' + Math.round(x.seconds / 60) + '分' : '') + '</span></div>' +
           '<div class="meta">' + esc([x.name ? x.name + '様' : '', x.model, x.repair_date ? '修理日 ' + x.repair_date + (x.repair_time ? ' ' + x.repair_time : '') : ''].filter(Boolean).join('・')) + (x.tent_id ? '　🟡 仮押さえ済み' : '') + '</div>' +
-          (x.summary ? '<div class="meta" style="color:#101828">' + esc(String(x.summary).slice(0, 80)) + '</div>' : '') + (x.status === '失敗' ? '<div class="meta" style="color:#B42318">録音は保存済み。聞いて手で受けてください</div>' : '') + '</a>';
+          (x.summary ? '<div class="meta" style="color:#101828">' + esc(String(x.summary).slice(0, 80)) + '</div>' : '') + (find && x.hit ? '<div class="meta">…' + esc(String(x.hit).slice(0, 90)) + '…</div>' : '') + (find && x.status ? '<div class="meta">' + esc(x.status) + '</div>' : '') + (x.status === '失敗' ? '<div class="meta" style="color:#B42318">録音は保存済み。聞いて手で受けてください</div>' : '') + '</a>';
       }).join('') : '<div class="empty">ありません</div>';
       $('main').innerHTML = html;
     }).catch(function (e) { $('main').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }).then(function () { loading(false); });
@@ -10668,6 +10810,14 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       CALLS.cur = x;
     }).catch(function (e) { $('main').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }).then(function () { loading(false); });
   }
+  document.addEventListener('submit', function (e) {
+    if (!e.target || e.target.id !== 'callFind') return;
+    e.preventDefault();
+    var q = String(($('callQ') || {}).value || '').trim();
+    if (!q) { toast('さがすことばを入れてください'); return; }
+    var to = '#/calls/' + encodeURIComponent('さがす') + '/' + encodeURIComponent(q);
+    if (location.hash === to) openCalls('さがす', q); else location.hash = to;
+  });
   document.addEventListener('click', function (e) {
     var t = e.target.closest && e.target.closest('[data-callnew],[data-calldone]');
     if (!t || location.hash.indexOf('#/call/') !== 0 || !CALLS.cur) return;
