@@ -583,7 +583,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-27b';
+  var SCREEN_VERSION = '2026-12-27c';
   window.HV_SCREEN_VERSION = SCREEN_VERSION; // 見張り役へ送るエラーに付ける（12/19i）
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
@@ -1832,6 +1832,18 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     });
     return p;
   }
+  /**
+   * 12/27c（桜井さん）：エラーが出た瞬間の記録（フリーズフレーム）を読む。集まった記録で形が分かった：
+   *   ハイブリッド ECU（7E2）に「12 ＋ 記録の番号（00〜）＋ 01 ＋ 今の値と同じ番号（81・98・87）」→ 返事「52 番号 ＋ 今の値（21xx）と同じ並び ＋ 01 xx」
+   *   記録がない番号は 7F。30プリウス・プリウスα・210クラウンなどで、悪いブロックだけ電圧が低い記録が読めた（R606 は2件：P0A80 と P3014）
+   *   13（ハイブリッド ECU のエラーの一覧）の並び順が、記録の番号の順と思われる
+   */
+  function obdFfRead(more) {
+    var p = [['ATSH7E2'], ['13', 2000]];
+    ['00', '01', '02', '03'].forEach(function (f) { p.push(['12' + f + '0181', 2000], ['12' + f + '0198', 2000], ['12' + f + '0187', 2000]); });
+    if (more) p.push(['12000195', 2000], ['12000192', 2000], ['120001E1', 2000], ['12000132', 2000]); // まだ分からない番号（内部抵抗など）。エラーのときの記録だけ読む・ぜんぶ記録するで試す
+    return p;
+  }
   /** 返事が「ECU がいない」（NO DATA・空）か */
   function obdNoEcu(r) { r = String(r || '').trim(); return !r || /^(NO DATA|CAN ERROR|BUS ERROR|STOPPED|\?)$/.test(r.replace(/\s+/g, ' ')) || (/NO DATA/.test(r) && !/[0-9A-F]{3} [0-9A-F]{2}/.test(r)); }
   function obdLog(cmd, res, ms, note) { OBD.log.push({ t: Date.now() - OBD.t0, cmd: cmd, res: res, ms: ms, note: note || '' }); }
@@ -1999,10 +2011,12 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   function obdRunAll() {
     if (OBD.busy) return;
     obdReadForm();
+    obdKmSync(); // 12/27c
     OBD.busy = true; OBD.stop = false; OBD.saved = null; OBD.sum = null; // 12/21g：途中で切れても前の読んだ値を残さない
     obdLog('（記録のはじめ）', '車種 ' + OBD.car + '・メーター ' + OBD.km + ' km・' + OBD.when + (OBD.memo ? '・' + OBD.memo : '') + (OBD.ffOnly ? '・エラーのときの記録だけ' : ''), 0);
     var plan = OBD.nowOnly ? [['ATSH7DF'], ['0101'], ['03'], ['07']] // 12/21d：今の値だけ（10秒ほど）
       : [['ATSH7DF'], ['0101'], ['03'], ['07'], ['0A'], ['01A6']].concat(obdFfPlan()); // 12/21c：フリーズフレームも
+    plan = plan.concat(obdFfRead(!OBD.nowOnly)); // 12/27c：エラーが出た瞬間の記録（どの読み方でも読む・1〜2秒）
     if (OBD.ffOnly || OBD.nowOnly) plan.push(['ATSH7E2'], ['2101'], ['2181'], ['2187'], ['2192'], ['2195'], ['2198'], ['21C1'], ['21E1'], ['2132']); // 12/21c：エラーのときだけ（速い）
     else if (OBD.car === '30プリウス' || OBD.car === 'アクア') plan.push(['ATSH7E2'], ['2181']);
     if (!OBD.nowOnly) plan.push(['ATSH7E3'], ['21CE', 2000], ['21CF', 2000], ['21D0', 2000]);
@@ -2045,7 +2059,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     renderObd();
   }
   function obdReadForm() {
-    ['car', 'km', 'when', 'memo'].forEach(function (k) { var el = $('obd_' + k); if (el) OBD[k] = el.value; });
+    ['car', 'km', 'when', 'memo', 'model'].forEach(function (k) { var el = $('obd_' + k); if (el) OBD[k] = el.value; });
     var sk = $('obd_skip'); if (sk) OBD.skip = sk.checked;
   }
   // ---- ② 読んだ値（12/21d〜・OBD読み方表_30プリウス）：7E2（返事 7EA）の 2101・2181・2187・2192・2195・2198・21C1・21E1・2132 と、03・07 のエラー ----
@@ -2080,6 +2094,23 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
         if ((c === '03' || c === '07') && (d[0] === 0x43 || d[0] === 0x47)) {
           if (c === '03' && d[0] === 0x43) S.dtcOk = true;
           for (var i = 2; i + 1 < d.length; i += 2) { if (d[i] || d[i + 1]) { var c0 = obdDtc(d[i], d[i + 1]), code = c0 + (c === '07' ? '（保留）' : ''); if (S.dtc.indexOf(code) < 0 && S.dtc.indexOf(c0) < 0) S.dtc.push(code); } } // 保留は、同じコードが今のエラーにあれば出さない
+          return;
+        }
+        if (hdr === '7E2' && ecu === '7EA' && d[0] === 0x53 && /^13/.test(c)) { // 12/27c：ハイブリッド ECU のエラーの一覧（記録の番号の順と思われる）
+          S.ffDtc = []; for (var q = 2; q + 1 < d.length && S.ffDtc.length < (d[1] || 0); q += 2) S.ffDtc.push(obdDtc(d[q], d[q + 1]));
+          return;
+        }
+        if (hdr === '7E2' && ecu === '7EA' && d[0] === 0x52 && /^120[0-3]01(81|98|87)$/.test(c) && d.length >= 6) { // 12/27c：エラーが出た瞬間の記録。要約にそのまま入るように、数だけの並びで持つ
+          var fn = d[1], fa = d.slice(2, d.length - 2), fp = parseInt(c.slice(6), 16);
+          if (fn > 3 || d[d.length - 1] !== fp) return;
+          if (fp === 0x81 && fa.length >= 13) {
+            var fb = Math.min(20, Math.floor((fa.length - 4) / 2)), fv = [];
+            for (var k2 = 0; k2 < fb; k2++) fv.push(Math.round(w(fa, 2 * k2) * 79.99 / 65535 * 100) / 100);
+            S['ff' + fn + 'v'] = fv;
+            S['ff' + fn + 'a'] = [Math.round((w(fa, 2 * fb) * 79.9 / 65535 - 40) * 100) / 100, w(fa, 2 * fb + 2) / 10]; // 補機・全体の電圧
+            S.ffN = Math.max(S.ffN || 0, fn + 1);
+          } else if (fp === 0x98 && fa.length >= 8) S['ff' + fn + 'x'] = [Math.round((w(fa, 0) / 100 - 327.68) * 100) / 100, fa[4] / 2, fa[5] / 2, fa[6] / 2, fa[7] / 2, fa[2] / 2 - 64, fa[3] / 2 - 64]; // 電流・ΔSOC・IG-ON の SOC・最大・最小・WIN・WOUT
+          else if (fp === 0x87 && fa.length >= 8) S['ff' + fn + 't'] = [0, 1, 2, 3].map(function (k3) { return Math.round((w(fa, 2 * k3) * 255.9 / 65535 - 50) * 10) / 10; });
           return;
         }
         if (hdr !== '7E2' || ecu !== '7EA' || d[0] !== 0x61) return;
@@ -2134,14 +2165,41 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     var a = [];
     if (S.part) a.push('途中まで');
     a.push(S.dtc && S.dtc.length ? 'エラー ' + S.dtc.map(function (c) { var nm = obdDtcName(c); return c + (nm ? '（' + nm.replace(/（.*$/, '') + '）' : ''); }).join('・') : obdDtcRead(S) ? 'エラーなし' : 'エラー 読めていない');
+    if (S.ffN && S.ff0v) { var f0 = obdFfOne(S, 0); a.push('エラーの瞬間 最低 #' + f0.minNo + ' ' + f0.min.toFixed(2) + 'V・差 ' + f0.diff.toFixed(2) + 'V'); } // 12/27c
     if (S.v) a.push('最低 #' + S.minNo + ' ' + S.vmin.toFixed(2) + 'V・差 ' + S.vdiff.toFixed(2) + 'V');
     if (S.dsoc !== undefined) a.push('ΔSOC ' + S.dsoc + '%');
     if (S.soc !== undefined) a.push('SOC ' + S.soc + '%');
     return a.join('／');
   }
+  /** 12/27c：エラーが出た瞬間の記録（n 番目）を読みやすい形に */
+  function obdFfOne(S, n) {
+    var v = S['ff' + n + 'v'] || [], x = S['ff' + n + 'x'] || [], a = S['ff' + n + 'a'] || [], t = S['ff' + n + 't'];
+    var mn = Math.min.apply(null, v), mx = Math.max.apply(null, v), srt = v.slice().sort(function (p, q) { return p - q; }), med = srt[Math.floor(srt.length / 2)];
+    return { v: v, min: mn, max: mx, med: med, minNo: v.indexOf(mn) + 1, diff: Math.round((mx - mn) * 100) / 100, ib: x[0], dsoc: x[1], socIg: x[2], socMax: x[3], socMin: x[4], aux: a[0], vb: a[1], temp: t,
+      dtc: (S.ffDtc || [])[n] || '' };
+  }
+  /** 12/27c：エラーが出た瞬間の記録（フリーズフレーム）のカード。今の値（ライブ）とは別に、いちばん上に出す */
+  function obdFfHtml(S) {
+    if (!S.ffN) return '';
+    var h = '<div class="card" style="border:2px solid #D92D20"><div class="row1"><span class="no">📸 エラーが出た瞬間の記録（フリーズフレーム）</span><span class="date">' + S.ffN + '件</span></div>' +
+      '<div class="meta">車が覚えている、エラーが出たときの値です（今の値ではありません）。エラーを消すと、これも消えます</div>';
+    for (var n = 0; n < S.ffN; n++) {
+      var F = obdFfOne(S, n);
+      if (!F.v.length) continue;
+      var lo = F.min - 0.3, span = Math.max(0.6, F.max - lo), bad = F.med - F.min >= 0.3;
+      h += '<div style="margin-top:8px;border-top:1px solid #EAECF0;padding-top:6px"><b>記録 ' + (n + 1) + '</b>' + (F.dtc ? '　<b style="color:#B42318">' + esc(F.dtc) + '</b><span class="meta">（' + esc(obdDtcName(F.dtc).replace(/（.*$/, '') || 'このエラー') + ' のときと思われます）</span>' : '') +
+        '<div class="meta">ブロック電圧（V）　いちばん低い <b style="color:#B42318">#' + F.minNo + '　' + F.min.toFixed(2) + ' V</b>（ほかの真ん中 ' + F.med.toFixed(2) + ' V より <b>' + (F.med - F.min).toFixed(2) + ' V</b> 低い）' + (bad ? '' : '　<span>大きな差はありません</span>') + '</div>' +
+        '<div style="display:grid;grid-template-columns:repeat(' + (F.v.length % 5 === 0 && F.v.length <= 10 ? 5 : F.v.length > 14 ? 9 : 7) + ',1fr);gap:3px;margin:4px 0 6px">' + F.v.map(function (v, i) {
+          var low = F.med - v >= 0.3 || v === F.min, pct = Math.max(8, Math.round((v - lo) / span * 100));
+          return '<div style="text-align:center;font-size:11px;padding:3px 0;border-radius:6px;background:' + (low ? '#FEE4E2' : '#F2F4F7') + '"><div style="color:#667085">#' + (i + 1) + '</div><div style="height:28px;display:flex;align-items:flex-end;justify-content:center"><div style="width:60%;height:' + pct + '%;background:' + (low ? '#D92D20' : '#98A2B3') + ';border-radius:2px"></div></div><b' + (low ? ' style="color:#B42318"' : '') + '>' + v.toFixed(2) + '</b></div>';
+        }).join('') + '</div>' +
+        '<div class="meta">' + [F.ib !== undefined ? '電流 <b>' + F.ib + ' A</b>' : '', F.dsoc !== undefined ? 'ΔSOC <b>' + F.dsoc + ' %</b>' : '', F.socMax !== undefined ? 'SOC 最大・最小 ' + F.socMax + '・' + F.socMin + ' %' : '', F.temp ? '電池の温度 ' + F.temp.join('・') + ' ℃' : '', F.vb ? '全体 ' + F.vb + ' V' : '', F.aux !== undefined ? '補機 ' + F.aux + ' V' : ''].filter(Boolean).join('　／　') + '</div></div>';
+    }
+    return h + '<div class="meta" style="margin-top:6px">読み方は、30プリウス・プリウスα・210クラウンの記録で確かめたものです（悪いブロックだけ低い値が読めました）。診断機（MST）のフリーズフレームと見くらべて、ちがう所があれば教えてください</div></div>';
+  }
   /** ② 読んだ値のカード */
   function obdSumHtml(S, live) {
-    var h = '<div class="card"><div class="row1"><span class="no">読んだ値' + (S.model ? '（' + esc(S.model) + '）' : '') + '</span><span class="date">' + (live ? '🔄 見続けています' : new Date(S.at).toLocaleTimeString('ja-JP')) + '</span></div>';
+    var h = (live ? '' : obdFfHtml(S)) + '<div class="card"><div class="row1"><span class="no">今の値（ライブ）' + (S.model ? '（' + esc(S.model) + '）' : '') + '</span><span class="date">' + (live ? '🔄 見続けています' : new Date(S.at).toLocaleTimeString('ja-JP')) + '</span></div>';
     if (S.part) h += '<div class="meta" style="color:#B54708">⚠ 途中までです（止めた・切れた）。読めたところまでの値です</div>';
     h += '<div style="margin:4px 0"><b>エラーコード：</b>' + (S.dtc.length ? S.dtc.map(function (c) { var nm = obdDtcName(c); return '<div><b style="color:#B42318">' + esc(c) + '</b>' + (nm ? '　' + esc(nm) : '') + '</div>'; }).join('') : obdDtcRead(S) ? 'なし' : '<span style="color:#B54708">' + obdDtcMiss(S) + '</span>') + (S.hvCur !== undefined ? '<span class="meta">（ハイブリッド 今 ' + S.hvCur + '・過去 ' + S.hvHist + '）</span>' : '') + '</div>';
     if (S.v) {
@@ -2177,7 +2235,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   }
   /** 全文（Claude に貼る形） */
   function obdText() {
-    var h = '# HVRC 診断の記録（探索モード）\n' + (OBD.no ? '修理：' + OBD.no + '\n' : '') + '車種：' + OBD.car + '／メーター：' + (OBD.km || '?') + ' km／いつ：' + OBD.when + (OBD.memo ? '／メモ：' + OBD.memo : '') +
+    var h = '# HVRC 診断の記録（探索モード）\n' + (OBD.no ? '修理：' + OBD.no + '\n' : '') + '車種：' + obdCarLabel() + '／メーター：' + (OBD.km || '?') + ' km／いつ：' + OBD.when + (OBD.memo ? '／メモ：' + OBD.memo : '') +
       '\nアダプタ：' + ((OBD.dev && OBD.dev.name) || '') + '／入口：' + OBD.svc + '\n記録した日時：' + new Date(OBD.t0 || Date.now()).toLocaleString('ja-JP') + '\n画面：' + SCREEN_VERSION + '\n---\n経過ms\t送った\t返事\t待ったms\tメモ\n';
     return h + OBD.log.map(function (x) { return [x.t, x.cmd, String(x.res).replace(/\n/g, ' | '), x.ms, x.note].join('\t'); }).join('\n') + '\n';
   }
@@ -2191,7 +2249,8 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     if (!OBD.log.length) { toast('記録がありません'); return; }
     obdReadForm();
     loading(true);
-    call('obdSave', { key: OBD.key, car: OBD.car, km: OBD.km, when: OBD.when, memo: OBD.memo, adapter: ((OBD.dev && OBD.dev.name) || '') + ' ' + OBD.svc, n: OBD.log.length,
+    obdKmSync(); // 12/27c：走行距離を修理・受注シートにも
+    call('obdSave', { key: OBD.key, car: obdCarLabel(), km: OBD.km, when: OBD.when, memo: OBD.memo, adapter: ((OBD.dev && OBD.dev.name) || '') + ' ' + OBD.svc, n: OBD.log.length,
       hit: OBD.log.filter(function (x) { return /^(2[12]|02|1[2389])/.test(x.cmd) && /[0-9A-F]{2}\s?[0-9A-F]{2}/.test(x.res) && !/NO DATA|7F/.test(x.res); }).length, text: obdText(), // 12/21d：02・12・13・18・19 も
       sum: OBD.sum ? JSON.stringify(OBD.sum) : '' })
       .then(function (r) { OBD.saved = r; OBD.list = null; OBDALL = null; obdAct(); obdPlugPing(); okToast('保存しました（' + r.id + '）'); renderObd();
@@ -2200,20 +2259,46 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       .then(function () { loading(false); });
   }
   /** 車種（受注の車種型式から） */
+  // 12/27c（桜井さん）：カムリ・200クラウン・ハリアーなどが全部「そのほか」になっていた → 型式から車種の名前を出す。分からない型式は「そのほか」＋型式をそのまま記録に残す
+  var OBD_CAR_RE = [
+    [/ZVW3[05]/, '30プリウス'], [/ZVW4[01]/, 'プリウスα'], [/ZVW5[0-5]|MXWH6/, '50・60プリウス'], [/NHW20/, '20プリウス'], [/NHW1[01]/, '10プリウス'],
+    [/^NHP10/, 'アクア'], [/MXPK1/, 'アクア（新型）'],
+    [/AWS21|GWS214/, '210クラウン'], [/GWS204/, '200クラウン'], [/AZSH2|GWS224|AZSH3/, '220クラウン'],
+    [/AVV50/, 'カムリ（50）'], [/AXVH7/, 'カムリ（70）'], [/AVU65|AXUH8/, 'ハリアー'], [/AHR20/, 'エスティマ'],
+    [/ATH[12]0|AYH30|AAHH4/, 'アルファード・ヴェルファイア'], [/ZWR8|ZWR9/, 'ノア・ヴォクシー・エスクァイア'], [/NHP17|MXPL1/, 'シエンタ'],
+    [/NKE165|ZWE21|NRE21/, 'カローラ'], [/NHP130|MXPH1/, 'ヴィッツ・ヤリス'], [/NHP160|NSP160/, 'プロボックス・サクシード'], [/ZYX1|MXPJ1/, 'C-HR・ヤリスクロス'],
+    [/AVA4|AXAH5/, 'RAV4'], [/AVV4|AVT4/, 'SAI・HS'], [/ANF10/, 'HS250h'], [/ZWA10/, 'CT200h'], [/AVE3|AVC1/, 'IS・RC'], [/GWL10|AWL10|GWS19/, 'GS'], [/AYZ1|AGZ1/, 'NX'], [/GYL[12]|AGL2/, 'RX'], [/AXZH1|AVV60/, 'ES'],
+  ];
   function obdCarOf(model) {
     var m = String(model || '').normalize('NFKC').toUpperCase();
-    if (/ZVW3[05]|30プリ|プリウス.*30/.test(m)) return '30プリウス';
-    if (/NHP10|アクア/.test(m)) return 'アクア';
-    if (/AWS21|ARS21|GRS21|クラウン/.test(m)) return '210クラウン';
+    for (var i = 0; i < OBD_CAR_RE.length; i++) if (OBD_CAR_RE[i][0].test(m)) return OBD_CAR_RE[i][1];
+    if (/30プリ|プリウス.*30/.test(m)) return '30プリウス';
+    if (/アクア/.test(m)) return 'アクア';
     return 'そのほか';
+  }
+  function obdCarNames() { var a = []; OBD_CAR_RE.forEach(function (x) { if (a.indexOf(x[1]) < 0) a.push(x[1]); }); return a.concat(['そのほか']); }
+  /** 記録・一覧に残す車種：名前（型式）。例「カムリ（50）（AVV50）」「そのほか（MXAA52）」 */
+  function obdCarLabel() { var md = String(OBD.model || '').trim().slice(0, 14); return OBD.car + (md && OBD.car.indexOf(md) < 0 ? '（' + md + '）' : ''); }
+  /** 12/27c（桜井さん）：診断の画面で入れた走行距離を、アプリと受注シートにも（いつもの走行距離の保存と同じ道＝すぐ・電波がなければあとで送る）。同じ数は送り直さない */
+  function obdKmSync() {
+    var key = OBD.key, km = String(OBD.km || '').normalize('NFKC').replace(/[^0-9]/g, '');
+    if (!key || !km || OBD.kmSent === key + ':' + km) return;
+    var o = (current && current.key === key) ? current : orderMemGet(key);
+    if (o && String(o.mileage) === km) { OBD.kmSent = key + ':' + km; return; } // もう同じ数が入っている
+    OBD.kmSent = key + ':' + km;
+    callOb('orderMileage', { key: key, km: km }).then(function (r) {
+      if (r && r.queued) { var q = (current && current.key === key) ? current : orderMemGet(key); if (q) { q.mileage = Number(km); orderMemPut(key, q); } return; }
+      if (r && r.key === key) { if (current && current.key === key) current = r; orderMemPut(key, r); }
+      okToast('走行距離 ' + Number(km).toLocaleString() + ' km を、修理と受注シートにも入れました');
+    }).catch(function (e) { OBD.kmSent = ''; toast('走行距離を修理に入れられませんでした：' + e.message); });
   }
   function openObd(key) {
     key = key || '';
     if (key !== OBD.key) { // 別の修理：車のことを入れ直す（記録はこの修理の分から）
-      OBD.key = key; OBD.list = null; OBD.log = []; OBD.saved = null; OBD.prog = ''; OBD.memo = '';
+      OBD.key = key; OBD.list = null; OBD.log = []; OBD.saved = null; OBD.prog = ''; OBD.memo = ''; OBD.model = ''; OBD.kmSent = '';
       var o = key ? ((current && current.key === key) ? current : orderMemGet(key)) : null;
       OBD.no = o ? o.no : (key.split('/')[1] || '');
-      if (o) { OBD.car = obdCarOf(o.model); OBD.km = o.mileage === '' || o.mileage === null || o.mileage === undefined ? '' : String(o.mileage); }
+      if (o) { OBD.car = obdCarOf(o.model); OBD.model = String(o.model || ''); OBD.kmSent = ''; OBD.km = o.mileage === '' || o.mileage === null || o.mileage === undefined ? '' : String(o.mileage); }
     }
     setNav('#/list', key ? '#/order/' + encodeURIComponent(key) : '#/list');
     $('title').textContent = '診断（OBD2）' + (OBD.no ? '　' + OBD.no : '');
@@ -2252,8 +2337,10 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
           : '<div class="meta">車の OBD の差し込み口に Veepeak を差して、車を READY（エンジンがかかった状態）にしてから押します。一覧から「OBDCheck」「Veepeak」などを選びます。</div><button class="btn" data-obdcon="1">つなぐ</button>') +
         (OBD.msg ? '<div class="meta" style="margin-top:6px">' + esc(OBD.msg) + '</div>' : '') + '</div>';
       html += '<div class="card"><div class="row1"><span class="no">2. 車のこと</span></div>' +
-        '<div class="lbl2">車種</div><select class="f" id="obd_car">' + Object.keys(OBD_CARS).map(function (k) { return '<option' + (OBD.car === k ? ' selected' : '') + '>' + esc(k) + '</option>'; }).join('') + '</select>' +
-        '<div class="lbl2">メーターの走行距離（km）</div><input class="f" id="obd_km" inputmode="numeric" value="' + esc(OBD.km) + '" placeholder="例 123456（答え合わせに使います）">' +
+        '<div class="lbl2">車種</div><select class="f" id="obd_car">' + obdCarNames().map(function (k) { return '<option' + (OBD.car === k ? ' selected' : '') + '>' + esc(k) + '</option>'; }).join('') + '</select>' +
+        '<div class="lbl2">型式（一覧にない車は、ここに型式か車の名前を）</div><input class="f" id="obd_model" value="' + esc(OBD.model || '') + '" placeholder="例 AVV50・ハリアー">' +
+        '<div class="lbl2">メーターの走行距離（km）</div><input class="f" id="obd_km" inputmode="numeric" value="' + esc(OBD.km) + '" placeholder="例 123456">' +
+        (OBD.key ? '<div class="meta">ここに入れた走行距離は、この修理と受注シートにも入ります（読むとき・保存するとき）</div>' : '') +
         '<div class="lbl2">いつ取ったか</div><select class="f" id="obd_when">' + OBD_WHEN.map(function (k) { return '<option' + (OBD.when === k ? ' selected' : '') + '>' + esc(k) + '</option>'; }).join('') + '</select>' +
         '<div class="lbl2">車の状態のメモ</div><input class="f" id="obd_memo" value="' + esc(OBD.memo) + '" placeholder="例 ハイブリッド警告灯あり・修理前">' +
         '<label class="meta" style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" id="obd_skip" style="width:22px;height:22px"' + (OBD.skip ? ' checked' : '') + '> 返事のない ECU はとばす（速い）</label></div>';
@@ -2262,7 +2349,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
         (OBD.busy ? '<button class="btn sub" data-obdstop="1" style="color:#B42318">止める</button>' : '<button class="btn"' + (con ? '' : ' disabled') + ' data-obdrun="1">ぜんぶ記録する</button>' +
           '<button class="btn sub"' + (con ? '' : ' disabled') + ' data-obdrun="now">今の電池の値を読む（10秒ほど）</button><button class="btn sub"' + (con ? '' : ' disabled') + ' data-obdwatch="1">見続ける（2秒ごと）</button>' +
           '<button class="btn sub"' + (con ? '' : ' disabled') + ' data-obdrun="ff">エラーのときの記録だけ読む（1分ほど）</button><div class="meta">警告灯が点いている車は、こちらだけでも。エラーコード・フリーズフレーム・今の電池の値を読みます</div>') + '</div>';
-      if (OBD.sum && (OBD.sum.v || OBD.sum.dtc)) html += obdSumHtml(OBD.sum, OBD.watching); // 12/21d：② 読んだ値
+      if (OBD.sum && (OBD.sum.v || OBD.sum.dtc)) html += (OBD.watching ? obdFfHtml(OBD.sum) : '') + obdSumHtml(OBD.sum, OBD.watching); // 12/21d：② 読んだ値
       if (OBD.log.length && !OBD.busy) {
         html += '<div class="card"><div class="row1"><span class="no">4. 残す</span><span class="date">' + OBD.log.length + '行</span></div>' +
           '<button class="btn" data-obdsave="1">保存する</button>' +
