@@ -583,7 +583,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-27a';
+  var SCREEN_VERSION = '2026-12-27b';
   window.HV_SCREEN_VERSION = SCREEN_VERSION; // 見張り役へ送るエラーに付ける（12/19i）
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
@@ -4795,7 +4795,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       (d.trip && !d.rerepair && d.kind !== 'その他' ? '<div class="meta">出張費：<b>' + (d.tripFee ? '¥' + Number(d.tripFee).toLocaleString() : 'まだ入っていません') + '</b>' +
         (d.tripFee ? '（金額 ¥' + Number(d.amount || 0).toLocaleString() + ' のうち。修理代 ¥' + (Number(d.amount || 0) - d.tripFee - (Number(d.optFee) || 0)).toLocaleString() + '）' : '') +
         ' <button type="button" class="mini" data-tripfee="1">' + (d.tripFee ? '直す' : '入れる') + '</button></div>' : '') +
-      (d.opts && d.opts.length && d.kind !== 'その他' ? d.opts.map(function (x) { // 12/27a：修理のオプション（セキュリティロック解除）。修理のあとで要ると分かったら足す
+      (d.opts && d.opts.length ? d.opts.map(function (x) { // 12/27a：修理のオプション（セキュリティロック解除）。修理のあとで要ると分かったら足す（A の受注にも出す・12/27 桜井さん。再修理はサーバーが空で返す）
         return '<div class="meta">🔓 ' + esc(x.name) + '：<b>' + (x.on ? '¥' + Number(x.fee).toLocaleString() + '（金額に入っています）' : 'なし') + '</b> <button type="button" class="mini" data-ordopt="' + esc(x.id) + '" data-on="' + (x.on ? '0' : '1') + '">' + (x.on ? '外す' : '足す（＋¥' + Number(x.price).toLocaleString() + '・税込）') + '</button></div>';
       }).join('') : '') +
       (d.single ? '<div class="meta vsline">ボルテージセンサー：' + ['あり', 'なし'].map(function (x) { return '<button type="button" class="vsbtn' + (d.vs === x ? ' on' : '') + '" data-ordvs="' + x + '">' + (d.vs === x ? '✓ ' : '') + x + '</button>'; }).join('') +
