@@ -583,7 +583,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-28a';
+  var SCREEN_VERSION = '2026-12-28c';
   window.HV_SCREEN_VERSION = SCREEN_VERSION; // 見張り役へ送るエラーに付ける（12/19i）
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
@@ -847,7 +847,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   }
   function callRaw0(action, payload) {
     // 12/23c：電話メモ（通話録音）は Cloudflare（Worker）にだけある道。Apps Script には送らない
-    if (/^call(List|View|Done)$/.test(action)) {
+    if (/^call(List|View|Done|Bin)$/.test(action)) { // callBin（12/28c）：まとめてごみ箱へ・元に戻す
       if (IN_GAS || !FAST.url || !token) return Promise.reject(new Error('電話メモは、Cloudflare につながっているときだけ見られます'));
       return fastCall(action, payload);
     }
@@ -1296,6 +1296,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     var a = e.target.closest('a[href^="#"]');
     if (!a) return;
     e.preventDefault();
+    if (CALLS.sel && a.hasAttribute('data-callrow')) return; // 12/28c：電話メモを選んでいる間は開かない
     var h = a.getAttribute('href');
     if (location.hash === h) route(); else location.hash = h;
   }, true);
@@ -10853,6 +10854,58 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     call('callList', { status: '未処理' }).then(function (d) { CALLS.d = d; CALLS.at = Date.now(); put(); }).catch(function () { /* 出せなくても一覧は動く */ }).then(function () { CALLS.busy = false; });
   }
   // 12/27a（桜井さん）：電話メモをさがす（単語・お名前・電話番号・車種。要約と文字起こしの中も）。アドレスは #/calls/さがす/ことば
+  // 12/28c（桜井さん）：いらない電話メモを選んで、まとめて消す（ごみ箱へ。元に戻せる。録音・文字は消さない）
+  function callSelBar(st, L) {
+    CALLS.sel = null; CALLS.st = st;
+    if (!L.length || st === '処理中') return '';
+    return '<div id="callSel" style="position:sticky;top:0;z-index:5;background:#F2F4F7;padding:6px 0;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><button type="button" class="mini" data-callsel="on">☑ 選ぶ</button></div>';
+  }
+  function callSelDraw() {
+    var S = CALLS.sel, bin = CALLS.st === 'ごみ箱', b = $('callSel');
+    if (!b) return;
+    var hd = document.querySelector('header'); b.style.top = (hd ? hd.offsetHeight : 0) + 'px'; // 上の帯のすぐ下に残す
+    var n = S ? Object.keys(S).length : 0;
+    b.innerHTML = !S ? '<button type="button" class="mini" data-callsel="on">☑ 選ぶ</button>' :
+      '<button type="button" class="mini" data-callsel="all">全部選ぶ</button><button type="button" class="mini" data-callsel="off">やめる</button>' +
+      '<button type="button" class="mini" data-callsel="go"' + (n ? '' : ' disabled') + ' style="margin-left:auto;padding:8px 14px;font-weight:700;' + (n ? (bin ? 'background:#1570EF' : 'background:#B42318') + ';color:#fff;border-color:transparent' : 'opacity:.5') + '">' + (bin ? n + '件を元に戻す' : '🗑 ' + n + '件を消す') + '</button>';
+    document.querySelectorAll('[data-callrow]').forEach(function (a) {
+      var on = !!(S && S[a.getAttribute('data-callrow')]), m = a.querySelector('.callck');
+      if (!S || a.hasAttribute('data-callbusy')) { if (m) m.remove(); a.style.outline = ''; return; }
+      if (!m) { m = document.createElement('span'); m.className = 'callck'; m.style.cssText = 'font-size:20px;line-height:1;margin-right:8px'; var r = a.querySelector('.row1'); r.insertBefore(m, r.firstChild); }
+      m.textContent = on ? '☑' : '☐';
+      a.style.outline = on ? '2px solid #1570EF' : '';
+    });
+  }
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest || location.hash.indexOf('#/calls') !== 0) return;
+    var row = e.target.closest('[data-callrow]'), b = e.target.closest('[data-callsel]');
+    if (row && CALLS.sel) { // 選んでいる間は、押しても開かない
+      e.preventDefault(); e.stopPropagation();
+      if (row.hasAttribute('data-callbusy')) { toast('処理中の電話メモは選べません'); return; }
+      var id = row.getAttribute('data-callrow');
+      if (CALLS.sel[id]) delete CALLS.sel[id]; else CALLS.sel[id] = row.hasAttribute('data-calltent') ? 2 : 1;
+      callSelDraw(); return;
+    }
+    if (!b) return;
+    var k = b.getAttribute('data-callsel');
+    if (k === 'on') { CALLS.sel = {}; callSelDraw(); return; }
+    if (k === 'off') { CALLS.sel = null; callSelDraw(); return; }
+    if (k === 'all') { CALLS.sel = {}; document.querySelectorAll('[data-callrow]').forEach(function (a) { if (!a.hasAttribute('data-callbusy')) CALLS.sel[a.getAttribute('data-callrow')] = a.hasAttribute('data-calltent') ? 2 : 1; }); callSelDraw(); return; }
+    var ids = Object.keys(CALLS.sel || {}), bin = CALLS.st === 'ごみ箱';
+    if (!ids.length) return;
+    var tent = ids.filter(function (i) { return CALLS.sel[i] === 2; }).length;
+    var go = function () {
+      loading(true);
+      call('callBin', { ids: ids, on: !bin }).then(function (r) {
+        CALLS.at = 0; CALLS.sel = null;
+        var n = r && r.n !== undefined ? r.n : ids.length;
+        okToast(bin ? n + '件を元に戻しました' : n + '件を消しました（「ごみ箱」から元に戻せます）');
+        route();
+      }).catch(function (er) { toast(er && er.code === 'unknown' ? 'まとめて消す機能は、まだ準備中です' : er.message); }).then(function () { loading(false); });
+    };
+    if (bin) { go(); return; }
+    confirmSheet(ids.length + '件の電話メモを消しますか？（「ごみ箱」から元に戻せます）' + (tent ? '。このうち ' + tent + '件は仮押さえが入っています。仮押さえは消えないので、いらなければ予定から取り消してください' : ''), '消す').then(function (ok) { if (ok) go(); });
+  }, true);
   function openCalls(st, q) {
     setNav('#/list', '#/list'); $('title').textContent = '📞 電話メモ';
     q = String(q || '').trim();
@@ -10864,10 +10917,11 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       if (st === '未処理') { CALLS.d = d; CALLS.at = Date.now(); }
       var c = d.counts || {}, L = d.list || d.items || [];
       if (find && d.q === undefined) { $('main').innerHTML = box + '<div class="empty">さがす機能は、まだ準備中です（Cloudflare のほうの直しが入ると使えます）</div>'; return; }
-      var html = box + (find ? '<div class="meta" style="margin:0 0 8px">「' + esc(q) + '」' + L.length + '件' + (d.more ? '（新しいものから ' + L.length + '件まで）' : '') + '　<a href="#/calls">一覧にもどる</a></div>' : '') + '<div class="seg wrap">' + ['未処理', '処理中', '済み', '失敗', '対象外'].map(function (k) { return '<a class="' + (k === st ? 'on' : '') + '" href="#/calls/' + encodeURIComponent(k) + '" style="text-decoration:none;padding:6px 10px">' + k + (c[k] !== undefined ? ' ' + c[k] : '') + '</a>'; }).join('') + '</div>';
+      var html = box + (find ? '<div class="meta" style="margin:0 0 8px">「' + esc(q) + '」' + L.length + '件' + (d.more ? '（新しいものから ' + L.length + '件まで）' : '') + '　<a href="#/calls">一覧にもどる</a></div>' : '') + '<div class="seg wrap">' + ['未処理', '処理中', '済み', '失敗', '対象外', 'ごみ箱'].map(function (k) { return '<a class="' + (k === st ? 'on' : '') + '" href="#/calls/' + encodeURIComponent(k) + '" style="text-decoration:none;padding:6px 10px">' + k + (c[k] !== undefined ? ' ' + c[k] : '') + '</a>'; }).join('') + '</div>';
+      html += callSelBar(st, L);
       html += L.length ? L.map(function (x) {
         var nw = /新規/.test(String(x.purpose || x.kind || ''));
-        return '<a class="card" href="#/call/' + encodeURIComponent(x.id) + '" style="display:block;text-decoration:none;color:inherit' + (nw ? ';border-left:4px solid #F79009' : '') + '"><div class="row1"><span class="no">' + esc(x.purpose || '（用件不明）') + '</span><span class="date">' + esc(callWhen(x)) + (x.seconds ? '・' + Math.round(x.seconds / 60) + '分' : '') + '</span></div>' +
+        return '<a class="card" data-callrow="' + esc(x.id) + '"' + (x.status === '処理中' || st === '処理中' ? ' data-callbusy="1"' : '') + (x.tent_id ? ' data-calltent="1"' : '') + ' href="#/call/' + encodeURIComponent(x.id) + '" style="display:block;text-decoration:none;color:inherit' + (nw ? ';border-left:4px solid #F79009' : '') + '"><div class="row1"><span class="no">' + esc(x.purpose || '（用件不明）') + '</span><span class="date">' + esc(callWhen(x)) + (x.seconds ? '・' + Math.round(x.seconds / 60) + '分' : '') + '</span></div>' +
           '<div class="meta">' + esc([x.name ? x.name + '様' : '', x.model, x.repair_date ? '修理日 ' + x.repair_date + (x.repair_time ? ' ' + x.repair_time : '') : ''].filter(Boolean).join('・')) + (x.tent_id ? '　🟡 仮押さえ済み' : '') + '</div>' +
           (x.summary ? '<div class="meta" style="color:#101828">' + esc(String(x.summary).slice(0, 80)) + '</div>' : '') + (find && x.hit ? '<div class="meta">…' + esc(String(x.hit).slice(0, 90)) + '…</div>' : '') + (find && x.status ? '<div class="meta">' + esc(x.status) + '</div>' : '') + (x.status === '失敗' ? '<div class="meta" style="color:#B42318">録音は保存済み。聞いて手で受けてください</div>' : '') + '</a>';
       }).join('') : '<div class="empty">ありません</div>';
