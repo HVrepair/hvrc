@@ -583,7 +583,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-28e';
+  var SCREEN_VERSION = '2026-12-28f';
   window.HV_SCREEN_VERSION = SCREEN_VERSION; // 見張り役へ送るエラーに付ける（12/19i）
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
@@ -8248,7 +8248,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
           '<div class="lbl2">まだ検査していない中から（最大 ' + v.unread + '本）</div><input class="f" type="number" inputmode="numeric" id="scN" min="0" max="' + v.unread + '" value="' + esc(st.n) + '" placeholder="本数"' + (v.unread ? '' : ' disabled') + '>' +
           (v.waiting.length ? '<div class="lbl2">QRを読んである結果待ちのモジュールから</div>' + v.waiting.map(function (w) { return '<label class="meta" style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" data-scqr="' + esc(w.qr) + '" style="width:22px;height:22px"' + (st.qrs[w.qr] ? ' checked' : '') + '> <b>' + esc(w.short) + '</b>　' + esc(w.why) + '</label>'; }).join('') : '') +
           '<button type="button" class="btn" data-sc="pre" style="margin-top:8px">この分を廃棄にする</button></div>';
-        h += '<div class="panel" style="margin-top:10px;border:2px solid #B42318"><b>② このユニットの検査をやめる</b><div class="meta">ほぼ使えないと分かったとき。残りの <b>' + rest + '本</b>を全部廃棄にして、ユニットを検査済みにします' + (v.ok ? '（合格の ' + v.ok + '本は棚に入ります）' : '') + '</div>' +
+        h += '<div class="panel" style="margin-top:10px;border:2px solid #B42318"><b>② このユニットの検査をやめる</b><div class="meta">ほぼ使えないと分かったとき。残りの <b>' + rest + '本</b>を全部廃棄にし' + (v.late ? 'ます' : 'て、ユニットを検査済みにします') + (v.ok ? '（合格の ' + v.ok + '本は棚に入ります）' : '') + '</div>' +
           '<button type="button" class="btn" data-sc="stop" style="margin-top:8px;background:#B42318;border-color:#B42318;color:#fff">検査をやめて、残り ' + rest + '本を全部廃棄にする</button></div>';
         return h + '<div class="two" style="margin-top:12px"><button data-a="0">やめる</button></div></div>';
       };
@@ -8324,6 +8324,12 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
           '<div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="mini" data-ciscrap="' + esc(u.unitNo) + '">🗑 検査しないで廃棄・検査をやめる</button>' + // 12/27a
           (me && (me.role === '店長' || me.role === '管理者') ? '<button type="button" class="mini" data-cidrop="' + esc(u.unitNo) + '" style="color:#B42318">✖ このユニットを消す</button>' : '') + '</div></div>';
       }).join('') : '<div class="empty">結果を入れていないユニットはありません</div>';
+      // 12/28f：試験した分の結果が先にそろって「検査済み」になったが、まだ残りがあるユニット（上の一覧には出ない）
+      if (d.late && d.late.length) html += '<div class="lbl2">試験の途中のユニット（試験した分だけ結果が入っています）</div>' + d.late.map(function (u) {
+        return '<div class="card" style="border-left:4px solid #F79009"><div class="row1"><span class="no">' + esc(u.unitNo) + '</span><span class="date">残り ' + u.rem + '本</span></div><div class="meta">' + esc(u.kind + '　' + u.model + (u.n ? '　' + u.n + '本' : '')) + '</div>' +
+          '<div class="meta">続きを試験すれば、結果は自動で入ります。やめるときは下から</div>' +
+          '<button type="button" class="mini" style="margin-top:6px" data-ciscrap="' + esc(u.unitNo) + '">🗑 検査しないで廃棄・検査をやめる</button></div>';
+      }).join('');
       if (d.loose && d.loose.length) html += '<div class="panel" style="border:2px solid #F79009;background:#FFFAEB;margin-top:12px"><b>📦 番号のないバラの仕入れ</b><div class="meta">前の版で入れたバラは管理番号がないので、上の一覧（予備充放電・検査）に出ません。番号を付けると出ます（本数は変わりません）</div>' +
         d.loose.map(function (x) { return '<div class="sgl"><b>' + esc(x.id) + '</b>　' + esc(x.date + '・' + x.supplier + '・バラ ' + x.qty + '本・' + x.cell.replace('/', ' ')) + '<button type="button" class="btn" data-cilooseno="' + esc(x.id) + '" style="margin:6px 0 0">番号を付けて一覧に出す</button></div>'; }).join('') + '</div>';
       html += '<button class="btn sub" data-cibara="1">ユニットなし（バラのモジュール）で入れる</button>';
