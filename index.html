@@ -583,7 +583,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-28c';
+  var SCREEN_VERSION = '2026-12-28d';
   window.HV_SCREEN_VERSION = SCREEN_VERSION; // 見張り役へ送るエラーに付ける（12/19i）
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
@@ -2766,13 +2766,30 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       (L.ledger && L.ledger.duty && L.ledger.duty.need > 0 ? '<div class="meta" style="margin-top:4px;color:' + (L.ledger.duty.level === 'high' ? '#B42318' : '#B54708') + ';font-weight:700">年5日の有休：' + esc(L.ledger.duty.to) + ' までに あと ' + fmtDay(L.ledger.duty.need) + '日</div>' : '');
   }
   // ---- 今日の予定案（11/24h〜）：1日のおすすめの予定。サーバーの canDay（受注判定.gs）----
-  var dpData = null, dpDay = 0, dpBusy = false;
+  var dpData = null, dpDay = 0, dpBusy = false, dpErr = '';
+  // 12/28d：前に出した案をこの端末に残しておき、先に出す（裏で新しくする）。同じ人・同じ日の分だけ
+  function dpWho() { return me && me.staffId ? String(me.staffId) : ''; }
+  function dpKeep(want) {
+    if (dpData && dpData._who !== dpWho()) dpData = null; // 人が変わったら、前の人の案は出さない
+    if (dpData && dpData.date === want) return;
+    var m = memGet('dayplan'), x = m && dpWho() && m.who === dpWho() && m.days ? m.days[want] : null;
+    if (x && x.d && x.d.date === want) { dpData = x.d; dpData._at = x.at; dpData._old = true; dpData._who = dpWho(); }
+  }
+  function dpSave(want, d) {
+    if (!dpWho() || !d || d.date !== want) return;
+    var m = memGet('dayplan'), days = {}, k;
+    if (m && m.who === dpWho() && m.days) { var n = new Date(), td = n.getFullYear() + '-' + ('0' + (n.getMonth() + 1)).slice(-2) + '-' + ('0' + n.getDate()).slice(-2); for (k in m.days) if (k >= td) days[k] = m.days[k]; } // すぎた日は消す
+    days[want] = { at: Date.now(), d: d };
+    memPut('dayplan', { who: dpWho(), days: days });
+  }
   function dpIso() { var d = new Date(); d.setDate(d.getDate() + dpDay); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
   function dpLoad() {
-    if (dpBusy) return; dpBusy = true;
-    var want = dpIso();
-    call('canDay', { date: want }).then(function (d) { dpBusy = false; if (want !== dpIso()) return dpLoad(); dpData = d; if ($('dpCard')) $('dpCard').innerHTML = dpHtml(); })
-      .catch(function (e) { dpBusy = false; if ($('dpCard')) $('dpCard').innerHTML = '<div class="meta">予定案を作れませんでした：' + esc(e.message) + '</div>'; });
+    if (dpBusy) return; dpBusy = true; dpErr = '';
+    var want = dpIso(), who = dpWho();
+    dpKeep(want);
+    if ($('dpCard')) $('dpCard').innerHTML = dpHtml();
+    call('canDay', { date: want }).then(function (d) { dpBusy = false; if (who !== dpWho()) return dpLoad(); dpSave(want, d); if (want !== dpIso()) return dpLoad(); var op = $('dpCard') && $('dpCard').querySelector('details'), o1 = op && op.open; dpData = d; dpData._at = Date.now(); dpData._who = dpWho(); if ($('dpCard')) { $('dpCard').innerHTML = dpHtml(); var o2 = $('dpCard').querySelector('details'); if (o1 && o2) o2.open = true; } })
+      .catch(function (e) { dpBusy = false; if (want !== dpIso() || who !== dpWho()) return dpLoad(); if (dpData && dpData.date === want) { dpErr = e.message || '通信'; if ($('dpCard')) $('dpCard').innerHTML = dpHtml(); return; } if ($('dpCard')) $('dpCard').innerHTML = '<div class="meta">予定案を作れませんでした：' + esc(e.message) + '</div>'; });
   }
   function dpPerson(x, mine) {
     if (x.off) return '<div class="meta" style="margin:6px 0"><b>' + esc(x.name) + '</b>　休み</div>';
@@ -2793,6 +2810,8 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     var d = dpData;
     if (!d || d.date !== dpIso()) return head + '<div class="meta">予定案を作っています…</div>';
     var me = d.people.filter(function (x) { return x.name === d.me; })[0];
+    var ot = d._old || dpErr ? new Date(d._at) : null, os = ot ? (ot.getMonth() + 1) + '/' + ot.getDate() + ' ' + ot.getHours() + ':' + ('0' + ot.getMinutes()).slice(-2) : '';
+    if (ot) head += '<div class="meta" style="margin:4px 0;padding:6px 8px;background:#FFFAEB;border-radius:8px;color:#B54708">' + (dpErr ? '⚠ 新しくできませんでした（' + esc(dpErr) + '）。' + esc(os) + ' に作った案です' : '⏳ ' + esc(os) + ' に作った案です。新しくしています…') + '</div>';
     var h = head + '<div class="meta">' + esc(d.label) + '　おすすめの順番です（実際の段取りは店長と相談して決めてください）</div>';
     if (me && me.tags.indexOf('製造') >= 0 || !me) h += '<div class="advice ' + (d.mode === 'stock' ? 'mid' : '') + '" style="margin:6px 0"><b>製造の優先：' + (d.mode === 'stock' ? '在庫確保（検査 → 解体・予備充放電）' : '再販用ユニットを作る') + '</b><div class="meta">' + esc(d.reason) + '。充放電レーンの空き ' + d.lanesFree + '本・ジャンク用 ' + d.junk + '本</div>' + (d.mkSeq ? '<div class="meta" style="margin-top:4px">どのユニットから：' + esc(d.mkSeq) + '</div>' : '') + (d.genInfo && d.genInfo.length ? '<div class="meta" style="margin-top:4px">棚の残り：' + d.genInfo.map(function (g) { return '<b>' + g.gen + ' 約' + g.days + '日分</b>（棚 ' + g.stock + '本' + (g.pipe ? '＋検査待ち 約' + g.pipe + '本' : '') + '・1日 約' + g.perDay + '本' + (g.jobs ? '・2週間の予約 ' + g.jobs + '件' : '') + '）'; }).join('　') + '</div>' : '') +
       '<div class="meta" style="margin-top:2px">解体の順番：棚の残りが少ない世代から1台ずつ（世代の中は 届いて60日をこえたもの → 戻り → 届いた順）。廃棄まで10日を切ったものはいちばん先。棚が十分ある世代は、古いものだけ</div></div>';
