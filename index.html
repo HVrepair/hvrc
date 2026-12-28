@@ -583,7 +583,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-28d';
+  var SCREEN_VERSION = '2026-12-28e';
   window.HV_SCREEN_VERSION = SCREEN_VERSION; // 見張り役へ送るエラーに付ける（12/19i）
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
@@ -2783,12 +2783,32 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     memPut('dayplan', { who: dpWho(), days: days });
   }
   function dpIso() { var d = new Date(); d.setDate(d.getDate() + dpDay); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function dpShow(d) {
+    var op = $('dpCard') && $('dpCard').querySelector('details'), o1 = op && op.open;
+    dpData = d; dpData._at = Date.now(); dpData._who = dpWho();
+    if ($('dpCard')) { $('dpCard').innerHTML = dpHtml(); var o2 = $('dpCard').querySelector('details'); if (o1 && o2) o2.open = true; }
+  }
+  // 12/28e：知らない道のりを見込みで答えたとき（miss）、裏で調べて（Apps Script）案を入れかえる。同じ日の案は30分に1回まで
+  var dpLearnAt = {}, dpLearnOn = '';
+  function dpLearn(want, who, d) {
+    if (!d || !(d.miss > 0) || dpLearnOn || Date.now() - (dpLearnAt[who + want] || 0) < 30 * 60000) return;
+    dpLearnAt[who + want] = Date.now(); dpLearnOn = want;
+    if ($('dpCard')) $('dpCard').innerHTML = dpHtml();
+    var fin = function (r) {
+      dpLearnOn = '';
+      if (who !== dpWho()) return;
+      if (r && r.date === want) dpSave(want, r);
+      if (want !== dpIso()) return;
+      if (r && r.date === want) dpShow(r); else if ($('dpCard')) $('dpCard').innerHTML = dpHtml();
+    };
+    call('accLearn', { kind: 'canDay', date: want }).then(fin, function () { fin(null); }); // だめなら見込みのまま
+  }
   function dpLoad() {
     if (dpBusy) return; dpBusy = true; dpErr = '';
     var want = dpIso(), who = dpWho();
     dpKeep(want);
     if ($('dpCard')) $('dpCard').innerHTML = dpHtml();
-    call('canDay', { date: want }).then(function (d) { dpBusy = false; if (who !== dpWho()) return dpLoad(); dpSave(want, d); if (want !== dpIso()) return dpLoad(); var op = $('dpCard') && $('dpCard').querySelector('details'), o1 = op && op.open; dpData = d; dpData._at = Date.now(); dpData._who = dpWho(); if ($('dpCard')) { $('dpCard').innerHTML = dpHtml(); var o2 = $('dpCard').querySelector('details'); if (o1 && o2) o2.open = true; } })
+    call('canDay', { date: want, quick: true }).then(function (d) { dpBusy = false; if (who !== dpWho()) return dpLoad(); dpSave(want, d); if (want !== dpIso()) return dpLoad(); dpShow(d); dpLearn(want, who, d); })
       .catch(function (e) { dpBusy = false; if (want !== dpIso() || who !== dpWho()) return dpLoad(); if (dpData && dpData.date === want) { dpErr = e.message || '通信'; if ($('dpCard')) $('dpCard').innerHTML = dpHtml(); return; } if ($('dpCard')) $('dpCard').innerHTML = '<div class="meta">予定案を作れませんでした：' + esc(e.message) + '</div>'; });
   }
   function dpPerson(x, mine) {
@@ -2812,6 +2832,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     var me = d.people.filter(function (x) { return x.name === d.me; })[0];
     var ot = d._old || dpErr ? new Date(d._at) : null, os = ot ? (ot.getMonth() + 1) + '/' + ot.getDate() + ' ' + ot.getHours() + ':' + ('0' + ot.getMinutes()).slice(-2) : '';
     if (ot) head += '<div class="meta" style="margin:4px 0;padding:6px 8px;background:#FFFAEB;border-radius:8px;color:#B54708">' + (dpErr ? '⚠ 新しくできませんでした（' + esc(dpErr) + '）。' + esc(os) + ' に作った案です' : '⏳ ' + esc(os) + ' に作った案です。新しくしています…') + '</div>';
+    if (!ot && d.miss > 0) head += '<div class="meta" style="margin:4px 0">🚗 移動時間の一部は見込みです' + (dpLearnOn === d.date ? '。地図で調べています…' : '') + '</div>';
     var h = head + '<div class="meta">' + esc(d.label) + '　おすすめの順番です（実際の段取りは店長と相談して決めてください）</div>';
     if (me && me.tags.indexOf('製造') >= 0 || !me) h += '<div class="advice ' + (d.mode === 'stock' ? 'mid' : '') + '" style="margin:6px 0"><b>製造の優先：' + (d.mode === 'stock' ? '在庫確保（検査 → 解体・予備充放電）' : '再販用ユニットを作る') + '</b><div class="meta">' + esc(d.reason) + '。充放電レーンの空き ' + d.lanesFree + '本・ジャンク用 ' + d.junk + '本</div>' + (d.mkSeq ? '<div class="meta" style="margin-top:4px">どのユニットから：' + esc(d.mkSeq) + '</div>' : '') + (d.genInfo && d.genInfo.length ? '<div class="meta" style="margin-top:4px">棚の残り：' + d.genInfo.map(function (g) { return '<b>' + g.gen + ' 約' + g.days + '日分</b>（棚 ' + g.stock + '本' + (g.pipe ? '＋検査待ち 約' + g.pipe + '本' : '') + '・1日 約' + g.perDay + '本' + (g.jobs ? '・2週間の予約 ' + g.jobs + '件' : '') + '）'; }).join('　') + '</div>' : '') +
       '<div class="meta" style="margin-top:2px">解体の順番：棚の残りが少ない世代から1台ずつ（世代の中は 届いて60日をこえたもの → 戻り → 届いた順）。廃棄まで10日を切ったものはいちばん先。棚が十分ある世代は、古いものだけ</div></div>';
