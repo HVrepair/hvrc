@@ -583,7 +583,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   var TOKEN_KEY = 'hvrc_token';
   var APP_VERSION = '';
   // この画面（index.html）の版。Code.gs の HV_VERSION と同じにして配る。サーバーのほうが新しければ注意を出す
-  var SCREEN_VERSION = '2026-12-30a';
+  var SCREEN_VERSION = '2027-01-02a';
   window.HV_SCREEN_VERSION = SCREEN_VERSION; // 見張り役へ送るエラーに付ける（12/19i）
   var NEED_SCREEN = ''; // サーバーが求める画面の版（古いサーバーは送ってこないので、そのときはサーバーの版と比べる）
   var API_URL = String(window.HV_API_URL || '').trim();
@@ -814,13 +814,22 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   function call(action, payload) {
     var tStart = Date.now();
     if (lastRt) { payload = Object.assign({}, payload || {}, { _rt: lastRt }); lastRt = null; }
+    cntGuard(action);
     var callRaw = callRaw0(action, payload);
-    callRaw.then(function () { var ms = Date.now() - tStart; if (ms >= 3000) lastRt = { a: action, ms: ms }; netOk(); }, function (er) { if (er && er.net) netNg(); });
+    callRaw.then(function () { cntGuard(action); var ms = Date.now() - tStart; if (ms >= 3000) lastRt = { a: action, ms: ms }; netOk(); }, function (er) { cntGuard(action); if (er && er.net) netNg(); });
     return callRaw;
   }
   // 高速化（12/02f〜）：「修理の一覧」は Cloudflare から読む（サーバーが「使う」と言ったときだけ。だめなら今までどおり Apps Script へ）
   // 12/02g〜：どの画面を Cloudflare から読むかは、サーバーが決める（fastActions）。「更新」を押した直後の数秒は Apps Script から
-  var FAST = { url: '', off: 0, acts: ['list'], freshUntil: 0 };
+  var FAST = { url: '', off: 0, acts: ['list'], freshUntil: 0, cntUntil: 0 };
+  // 1/2a（指示書98.0a D）：棚・本数を書く操作（cnt…・inv…・imp…・dtest…）の直後60秒は、充電開始の答え（cntCharge・cntChargePf）を Apps Script から読む
+  //   Cloudflare の写しが追いつく前の古い答えを出さないため。先に取りに行った答え（cPre）も捨てる
+  var CNT_GUARD = /^(cnt|inv|imp|dtest)/;
+  function cntGuard(action) {
+    if (!CNT_GUARD.test(action) || FAST_READ.test(action)) return;
+    FAST.cntUntil = Date.now() + 60000;
+    if (typeof cPre !== 'undefined') cPre = { key: '', at: 0, data: null, p: null };
+  }
   var FAST_READ = /^(obdList|impScrapView|me|list|cal|order|orderPf|orderPlanView|mypage|stats|profit|fl|mgmt|bidGuide|planRank|stockFit|canAccept|canOptions|canMonth|canDay|jobHidden|reReasons|rePrev|photoList|tripFee|pushStatus|cntCharge|cntChargePf|cntInspectView|cntLog|cntTrace|cntUnit|cntPlan|cntStuck|invHome|invUnit|invModule|invCharge|invCaseInfo|invNewPlan|invPre|invBuyList|invSellers|invSupStats|invJunkPast|newForm|newIndex|newFind|newLookup|ktView|etcView|kgView|wkNow|wkMonth|wkDay|wkPace|impView|dtestView|todoList|leaveMonth|cntShelfView|impUnitPlan|impRecent|impManualView|impResearch|statsBuy)$/; // 12/16c：cntShelfView・imp…・statsBuy を足した。見るだけの操作（Apps Script の HV_MIR.READ と同じ＋α）
   try { FAST.url = localStorage.getItem('hv_fast') || ''; var fa = localStorage.getItem('hv_fast_a'); if (fa) FAST.acts = JSON.parse(fa); } catch (e) { /* なくても動く */ }
   function fastSet(u, acts) {
@@ -855,7 +864,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
     // 押す操作には番号を付ける（12/02h〜）：Cloudflare と Apps Script の両方に届いても、1回だけ行う
     // 12/03b〜：Cloudflare で受ける「押す操作」（見るだけの操作でないもの）にも付ける
     if ((/^(check|flag)$/.test(action) || (FAST.acts.indexOf(action) >= 0 && !FAST_READ.test(action))) && !(payload && payload._op)) payload = Object.assign({}, payload || {}, { _op: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6) });
-    if (!IN_GAS && FAST.url && token && FAST.acts.indexOf(action) >= 0 && action !== 'obdPlug' && !(payload && payload.fresh) && Date.now() > FAST.off && Date.now() > FAST.freshUntil) {
+    if (!IN_GAS && FAST.url && token && FAST.acts.indexOf(action) >= 0 && action !== 'obdPlug' && !(payload && payload.fresh) && Date.now() > FAST.off && Date.now() > FAST.freshUntil && !(/^cntCharge(Pf)?$/.test(action) && Date.now() < FAST.cntUntil)) {
       var pl = payload;
       return fastCall(action, pl).catch(function (er) {
         if (er && er.code === 'app') throw er; // 操作そのものの注意（もうチェックされています など）は、そのまま出す
@@ -7160,6 +7169,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   function cPrefetch(key) {
     if (!key || chargeMode !== '数' || netBad()) return null;
     if (IN_GAS || !FAST.url || FAST.acts.indexOf('cntCharge') < 0) return null; // Cloudflare から読めるときだけ（Apps Script の負担を増やさない）
+    if (Date.now() < FAST.cntUntil) return null; // 1/2a：書いた直後は先に取りに行かない
     if (cPre.key === key && (cPre.p || (cPre.data && Date.now() - cPre.at < 90000))) return cPre.p;
     cPre = { key: key, at: 0, data: null, p: null };
     var me = cPre;
@@ -7211,7 +7221,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   function cDraftDel(key) { try { var a = cDraftAll(); delete a[key]; localStorage.setItem(C_DRAFT, JSON.stringify(a)); } catch (e) { /* なくても動く */ } }
   function cRowsInit(fresh) {
     var d = cntData; if (!d) return;
-    cChkCat = '';
+    cChkCat = ''; cChkOpen = false;
     var rest = Math.max((d.need || 0) - d.have, 0);
     if (fresh) cDraftDel(d.key);
     var dr = fresh ? null : cDraftAll()[d.key];
@@ -7453,7 +7463,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
   // 充電開始：ユニットの選択肢（棚ごと。種類・ランクの順、棚の中は 目安どおり → 数値の高い順）
   var C_G = ['G2-1', 'G2-2', 'G2-3', 'G3'], C_R = ['A', 'B+', 'B', 'C'];
   // 12/30（桜井さん）：1つの修理に、棚のユニットをチェックでまとめて選ぶ。チェックした順に、あと何本かを入れる
-  var cChkCat = '';
+  var cChkCat = '', cChkOpen = false; // cChkOpen（1/2a）：タブを変えた・チェックをさわったあとは、開いたままにする
   function cChkHtml() {
     var d = cntData; if (!d) return '';
     var cat = cChkCat || (d.cat === '半年' ? '半年' : '使用可能'), sel = {}, n = 0;
@@ -7478,7 +7488,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       });
     });
     var other = cat === '半年' ? '使用可能' : '半年';
-    return '<details class="crow"' + (n || !cRows.some(function (x) { return x.grade; }) ? ' open' : '') + ' style="margin-top:10px"><summary style="font-weight:800;padding:6px 0;cursor:pointer">☑ 棚のユニットをまとめて選ぶ' + (n ? '（' + n + '台を選んでいます）' : '') + '</summary>' +
+    return '<details class="crow" data-cchkbox' + (cChkOpen || n || !cRows.some(function (x) { return x.grade; }) ? ' open' : '') + ' style="margin-top:10px"><summary style="font-weight:800;padding:6px 0;cursor:pointer">☑ 棚のユニットをまとめて選ぶ' + (n ? '（' + n + '台を選んでいます）' : '') + '</summary>' +
       '<div class="seg" style="margin:6px 0">' + ['使用可能', '半年'].map(function (c) { return '<button type="button" data-cchkcat="' + c + '" class="' + (c === '半年' ? 'ch' : 'cy') + (c === cat ? ' on' : '') + '">' + (c === '半年' ? '半年用' : c) + '</button>'; }).join('') + '</div>' +
       '<div class="meta" style="margin:0 0 4px">チェックした順に「あと何本」を入れます。本数は下で直せます。' + (other !== d.cat && cat !== d.cat ? '' : '') + '</div>' +
       (rows || '<div class="meta">この棚にユニットはありません</div>') + '</details>';
@@ -7636,7 +7646,8 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       '<div class="meta">充電開始を押すと「修理の粗利」シートに予定として記録し、修理日が過ぎたら実績も記録します（店長・管理者だけに表示）</div>';
   }
   document.addEventListener('input', function (e) { var t0 = e.target; if (t0.getAttribute && t0.getAttribute('data-ck') === 'n' && t0.getAttribute('data-crow') !== null) { var rn = cRows[Number(t0.getAttribute('data-crow'))]; if (rn) rn.nAuto = false; } });
-  document.addEventListener('change', function (e) { var t = e.target; if (!current || !t.getAttribute || t.getAttribute('data-cchk') === null) return; cRead(); cChkToggle(t.getAttribute('data-cchk'), t.checked); renderOrder(false); });
+  document.addEventListener('change', function (e) { var t = e.target; if (!current || !t.getAttribute || t.getAttribute('data-cchk') === null) return; cRead(); cChkOpen = true; cChkToggle(t.getAttribute('data-cchk'), t.checked); renderOrder(false); });
+  document.addEventListener('click', function (e) { var sm = e.target && e.target.closest && e.target.closest('[data-cchkbox] > summary'); if (sm) cChkOpen = !sm.parentNode.open; }, true); // 1/2a：人が開け閉めしたら覚える
   document.addEventListener('input', function (e) { var t = e.target; if (t.getAttribute && t.getAttribute('data-crow') !== null && $('cPf')) { cRead(); $('cPf').innerHTML = cPfInner(); } });
   document.addEventListener('input', function (e) { var t = e.target; if (t.getAttribute && t.getAttribute('data-crow') !== null && $('cSum')) { cRead(); $('cSum').innerHTML = cSumHtml(); } });
   document.addEventListener('change', function (e) { var t = e.target; if (t.getAttribute && t.getAttribute('data-crow') !== null && $('cPf')) { cRead(); $('cPf').innerHTML = cPfInner(); } });
@@ -7897,7 +7908,7 @@ window.HV_EN = {"📴 電波がありません：チェック・メモ・走行�
       });
       return;
     }
-    if ((t = e.target.closest('[data-cchkcat]'))) { cRead(); cChkCat = t.getAttribute('data-cchkcat'); renderOrder(false); return; }
+    if ((t = e.target.closest('[data-cchkcat]'))) { cRead(); cChkCat = t.getAttribute('data-cchkcat'); cChkOpen = true; renderOrder(false); return; }
     if ((t = e.target.closest('[data-cdel]'))) { cRead(); cRows.splice(Number(t.getAttribute('data-cdel')), 1); renderOrder(false); return; }
     if ((t = e.target.closest('[data-csave]'))) { cntSave(''); return; }
     if ((t = e.target.closest('[data-ctrans]'))) {
